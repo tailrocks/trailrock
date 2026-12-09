@@ -16,6 +16,7 @@ unsafe_code = "forbid"
 axum = { version = "0.8", default-features = false }
 chrono = { version = "0.4", features = ["serde"] }
 deadpool-postgres = "0.15"
+etl = { git = "https://github.com/supabase/etl", rev = "c22ffc4ce2189c8d089e901baad1f79930bc620f" }
 hmac = "0.12"
 http = "1"
 juniper = "0.18"
@@ -33,3 +34,9 @@ tower = { version = "0.5", default-features = false }
 trailrock-core = { path = "crates/trailrock-core" }
 trybuild = "1"
 uuid = { version = "1", features = ["v7", "serde"] }
+
+# supabase/etl resolves `sqlx` through two forks, and Cargo applies a patch only at the workspace
+# root, so this workspace repeats the patch of the pinned etl commit (see docs/etl-pin.md).
+[patch.crates-io]
+sqlx-core = { git = "https://github.com/supabase/sqlx", rev = "ed1c63355ad7430f9bfba0f3ea5064d5f03ce2c9" }
+sqlx-postgres = { git = "https://github.com/supabase/sqlx", rev = "ed1c63355ad7430f9bfba0f3ea5064d5f03ce2c9" }
