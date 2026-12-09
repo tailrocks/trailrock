@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use sha2::{Digest, Sha256};
+
 use crate::ids::OperationId;
 
 /// Baggage key of the operation id.
@@ -10,6 +12,34 @@ pub const BAGGAGE_OPERATION_ID: &str = "ca.operation_id";
 pub const BAGGAGE_PARENT_OPERATION_ID: &str = "ca.parent_operation_id";
 /// Baggage key of the actor hint.
 pub const BAGGAGE_ACTOR_HINT: &str = "ca.actor_hint";
+
+/// The most baggage a service reads: 8 KiB over all `baggage` header lines of a request.
+/// W3C baggage allows 8192 bytes; anything larger is not parsed (P3).
+pub const MAX_BAGGAGE_LEN: usize = 8 * 1024;
+
+/// Header names that carry trace or baggage context from a caller. A listener that faces
+/// callers outside the platform removes all of them (P1), and a service removes them from
+/// the requests of an untrusted peer (P3). The list covers W3C Trace Context and Baggage, B3
+/// (single and multi header), Jaeger, gRPC binary, Google Cloud, AWS, Sentry and Datadog.
+pub const TRACE_CARRIER_HEADERS: [&str; 17] = [
+    "baggage",
+    "traceparent",
+    "tracestate",
+    "b3",
+    "x-b3-traceid",
+    "x-b3-spanid",
+    "x-b3-parentspanid",
+    "x-b3-sampled",
+    "x-b3-flags",
+    "uber-trace-id",
+    "grpc-trace-bin",
+    "x-cloud-trace-context",
+    "x-amzn-trace-id",
+    "sentry-trace",
+    "x-datadog-trace-id",
+    "x-datadog-parent-id",
+    "x-datadog-sampling-priority",
+];
 
 const MAX_VALUE_LEN: usize = 128;
 const OPERATION_ID_LEN: usize = 36;
@@ -26,6 +56,9 @@ pub enum BaggageError {
         /// The key.
         key: &'static str,
     },
+    /// The header is larger than [`MAX_BAGGAGE_LEN`].
+    #[error("baggage is larger than {MAX_BAGGAGE_LEN} bytes")]
+    TooLarge,
     /// A known key that appears twice.
     #[error("duplicate baggage key {key}")]
     Duplicate {
@@ -98,8 +131,19 @@ fn set<T>(slot: &mut Option<T>, key: &'static str, value: T) -> Result<(), Bagga
     }
 }
 
+/// True when a `baggage` header value has a `ca.*` member. Does not validate it.
+pub fn has_ca_baggage(header: &str) -> bool {
+    header
+        .split(',')
+        .any(|member| is_ca_key(split_member(member.trim()).0))
+}
+
 /// Validates the `ca.*` members of a `baggage` header value. Other members are ignored.
+/// A header over [`MAX_BAGGAGE_LEN`] is rejected before it is split.
 pub fn parse_baggage(header: &str) -> Result<OperationBaggage, BaggageError> {
+    if header.len() > MAX_BAGGAGE_LEN {
+        return Err(BaggageError::TooLarge);
+    }
     let mut out = OperationBaggage::default();
     for member in header.split(',').map(str::trim) {
         let (key, value) = split_member(member);
@@ -172,6 +216,71 @@ impl fmt::Debug for PeerInfo<'_> {
 pub trait TrustPolicy {
     /// True when the peer is authenticated and its baggage may be continued.
     fn trusts(&self, peer: &PeerInfo<'_>) -> bool;
+}
+
+/// A [`TrustPolicy`] that trusts a peer which presents a configured service key (P3).
+/// Keys are set per listener: the internal listener takes the service keys of the platform,
+/// the public listener takes the gateway key. Keys are compared in constant time, and a key
+/// of another listener never matches. An empty key is ignored, so it can never match.
+#[derive(Clone, Default)]
+pub struct SharedKeyPolicy {
+    internal: Vec<[u8; 32]>,
+    public: Vec<[u8; 32]>,
+}
+
+impl SharedKeyPolicy {
+    /// A policy that trusts no peer.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Trusts peers on `listener` that present `key`.
+    #[must_use]
+    pub fn with_key(mut self, listener: Listener, key: &str) -> Self {
+        if !key.is_empty() {
+            let digest = key_digest(key);
+            match listener {
+                Listener::Internal => self.internal.push(digest),
+                Listener::Public => self.public.push(digest),
+            }
+        }
+        self
+    }
+}
+
+impl fmt::Debug for SharedKeyPolicy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SharedKeyPolicy")
+            .field("internal_keys", &self.internal.len())
+            .field("public_keys", &self.public.len())
+            .finish()
+    }
+}
+
+impl TrustPolicy for SharedKeyPolicy {
+    fn trusts(&self, peer: &PeerInfo<'_>) -> bool {
+        let Some(presented) = peer.service_key.filter(|key| !key.is_empty()) else {
+            return false;
+        };
+        let presented = key_digest(presented);
+        let keys = match peer.listener {
+            Listener::Internal => &self.internal,
+            Listener::Public => &self.public,
+        };
+        // No early exit: the time does not depend on which key matches.
+        keys.iter()
+            .fold(false, |found, key| ct_eq(key, &presented) | found)
+    }
+}
+
+/// SHA-256 of a key, so the comparison does not depend on the key length.
+fn key_digest(key: &str) -> [u8; 32] {
+    Sha256::digest(key.as_bytes()).into()
+}
+
+fn ct_eq(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let diff = a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y));
+    std::hint::black_box(diff) == 0
 }
 
 #[cfg(test)]
@@ -258,5 +367,84 @@ mod tests {
         );
         assert_eq!(strip_ca_baggage(""), None);
         assert_eq!(strip_ca_baggage("cat=meow").as_deref(), Some("cat=meow"));
+    }
+
+    #[test]
+    fn oversize_baggage_is_rejected_unparsed() {
+        let id = OperationId::new();
+        let padding = |n: usize| format!("pad={}", "a".repeat(n - 4));
+        let at_limit = format!(
+            "ca.operation_id={id},{}",
+            padding(MAX_BAGGAGE_LEN - 16 - 36 - 1)
+        );
+        assert_eq!(at_limit.len(), MAX_BAGGAGE_LEN);
+        assert_eq!(parse_baggage(&at_limit).unwrap().operation_id, Some(id));
+        let over = format!("{at_limit}a");
+        assert_eq!(parse_baggage(&over), Err(BaggageError::TooLarge));
+        assert!(has_ca_baggage(&over));
+        assert!(!has_ca_baggage("tenant=acme, cat=meow"));
+        assert!(has_ca_baggage("a=b, CA.x=1"));
+    }
+
+    #[test]
+    fn carrier_list_is_fixed() {
+        assert_eq!(
+            TRACE_CARRIER_HEADERS,
+            [
+                "baggage",
+                "traceparent",
+                "tracestate",
+                "b3",
+                "x-b3-traceid",
+                "x-b3-spanid",
+                "x-b3-parentspanid",
+                "x-b3-sampled",
+                "x-b3-flags",
+                "uber-trace-id",
+                "grpc-trace-bin",
+                "x-cloud-trace-context",
+                "x-amzn-trace-id",
+                "sentry-trace",
+                "x-datadog-trace-id",
+                "x-datadog-parent-id",
+                "x-datadog-sampling-priority",
+            ]
+        );
+        assert!(
+            TRACE_CARRIER_HEADERS
+                .iter()
+                .all(|name| *name == name.to_ascii_lowercase())
+        );
+    }
+
+    #[test]
+    fn shared_key_policy_matches_configured_keys_per_listener() {
+        let policy = SharedKeyPolicy::new()
+            .with_key(Listener::Internal, "svc-a")
+            .with_key(Listener::Internal, "svc-b")
+            .with_key(Listener::Public, "gateway")
+            .with_key(Listener::Public, "");
+        let trusts = |listener, service_key| {
+            policy.trusts(&PeerInfo {
+                listener,
+                service_key,
+            })
+        };
+        assert!(trusts(Listener::Internal, Some("svc-a")));
+        assert!(trusts(Listener::Internal, Some("svc-b")));
+        assert!(trusts(Listener::Public, Some("gateway")));
+        // A key of the other listener, a near miss, a prefix, an extension, empty, absent.
+        assert!(!trusts(Listener::Public, Some("svc-a")));
+        assert!(!trusts(Listener::Internal, Some("gateway")));
+        for key in ["svc-", "svc-aa", "SVC-A", "svc-a ", ""] {
+            assert!(!trusts(Listener::Internal, Some(key)), "{key:?}");
+        }
+        assert!(!trusts(Listener::Public, Some("")));
+        assert!(!trusts(Listener::Internal, None));
+        assert!(!SharedKeyPolicy::new().trusts(&PeerInfo {
+            listener: Listener::Internal,
+            service_key: Some("svc-a"),
+        }));
+        assert!(!format!("{policy:?}").contains("svc-a"));
     }
 }

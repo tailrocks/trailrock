@@ -31,13 +31,19 @@ impl OperationContext {
         }
     }
 
-    /// P7: a child operation. It has its own id and names this operation as its parent.
+    /// P7: a child operation. It has its own id and names this operation as its parent. It
+    /// keeps the `untrusted_context` flag, as its root came from an untrusted peer.
     pub fn child(&self) -> Self {
         Self {
             id: OperationId::new(),
             parent: Some(self.id),
             actor: self.actor.clone(),
-            flags: Vec::new(),
+            flags: self
+                .flags
+                .iter()
+                .copied()
+                .filter(|flag| *flag == Flag::UntrustedContext)
+                .collect(),
         }
     }
 
@@ -113,6 +119,18 @@ mod tests {
         };
         assert!(service.to_baggage().ends_with("ca.actor_hint=panoptes"));
         assert!(!OperationContext::mint().to_baggage().contains(','));
+    }
+
+    #[test]
+    fn child_keeps_the_untrusted_flag() {
+        let parent = OperationContext {
+            flags: vec![Flag::UntrustedContext, Flag::ActorMismatch],
+            ..OperationContext::mint()
+        };
+        let child = parent.child();
+        assert_eq!(child.flags, [Flag::UntrustedContext]);
+        assert_eq!(child.child().flags, [Flag::UntrustedContext]);
+        assert!(OperationContext::mint().child().flags.is_empty());
     }
 
     #[test]

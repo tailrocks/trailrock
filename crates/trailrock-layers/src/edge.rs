@@ -8,19 +8,17 @@ use axum::{
     response::Response,
 };
 use opentelemetry::{Context, context::FutureExt};
+use trailrock_core::TRACE_CARRIER_HEADERS;
 
 use crate::operation::{OperationContext, with_operation};
 
-/// Headers a caller outside the platform must not control (P1).
-const INBOUND_DISCARDED: [&str; 3] = ["baggage", "traceparent", "tracestate"];
-
-/// P1: removes the inbound `baggage`, `traceparent` and `tracestate` headers, mints the
-/// operation and runs the rest of the stack inside its `Context`. The operation is also in the
+/// P1: removes the inbound trace carriers ([`TRACE_CARRIER_HEADERS`]: `baggage`, `traceparent`,
+/// `tracestate`, B3, Jaeger, Datadog and the other vendor headers), mints the operation and runs the rest of the stack inside its `Context`. The operation is also in the
 /// request extensions, for [`Operation`]. Install it as the outermost layer with
 /// `axum::middleware::from_fn(edge_operation)`. The actor is set later, from the verified
 /// token. The id is never written to a response header (P8).
 pub async fn edge_operation(mut request: Request, next: Next) -> Response {
-    for name in INBOUND_DISCARDED {
+    for name in TRACE_CARRIER_HEADERS {
         request.headers_mut().remove(name);
     }
     let operation = OperationContext::mint();
@@ -66,7 +64,7 @@ mod tests {
 
     /// Answers `<operation id>|<id in the Context>|<inbound discarded headers still present>`.
     async fn handler(Operation(op): Operation, headers: HeaderMap) -> String {
-        let seen = INBOUND_DISCARDED
+        let seen = TRACE_CARRIER_HEADERS
             .iter()
             .filter(|name| headers.contains_key(**name))
             .count();
@@ -115,6 +113,17 @@ mod tests {
             ("traceparent", TRACEPARENT.to_owned()),
             ("tracestate", "vendor=1".to_owned()),
         ];
+        let (id, rest) = call(&headers).await;
+        assert_eq!(rest, format!("{id}|0"));
+    }
+
+    #[tokio::test]
+    async fn every_trace_carrier_is_dropped() {
+        let headers: Vec<_> = TRACE_CARRIER_HEADERS
+            .iter()
+            .map(|name| (*name, "forged".to_owned()))
+            .collect();
+        assert_eq!(headers.len(), 17);
         let (id, rest) = call(&headers).await;
         assert_eq!(rest, format!("{id}|0"));
     }

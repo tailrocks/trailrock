@@ -5,6 +5,8 @@
 
 #[cfg(feature = "axum")]
 pub mod edge;
+#[cfg(feature = "egress")]
+pub mod egress;
 #[cfg(feature = "juniper")]
 pub mod graphql;
 #[cfg(feature = "tonic")]
@@ -13,6 +15,8 @@ pub mod operation;
 #[cfg(feature = "tokio")]
 pub mod task;
 
+#[cfg(feature = "egress")]
+pub use egress::{EgressLayer, EgressService, strip_ca_baggage_headers};
 pub use operation::{
     OperationContext, actor_hint, current_operation, operation_in, with_operation,
 };
