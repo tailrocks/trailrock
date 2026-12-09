@@ -1,8 +1,23 @@
 # supabase/etl pin
 
 `crates/trailrock-pg` feature `sink` depends on `supabase/etl` by commit. The workspace
-`Cargo.toml` holds the pin as `rev =`; CI fails if a `Cargo.toml` names `supabase/etl` with
-`branch =` or without `rev =`.
+`Cargo.toml` holds the pin as `rev =`.
+
+## Pin policy
+
+- Pin by commit. Every git dependency on `github.com/supabase/*` (etl and the sqlx forks in
+  `[patch.crates-io]`) carries a 40-hex `rev`; `branch`, `tag` or no `rev` is an error.
+  `bun scripts/check-etl-pin.ts` enforces it in the `test` CI job, and `--self-test` proves it
+  rejects a `branch` line. Run both locally before a push.
+- Re-check on each etl release tag. `.github/workflows/etl-pin-recheck.yml` runs weekly (and on
+  demand) and fails when the latest `supabase/etl` release tag points at a commit that the pin
+  does not contain; while etl publishes no release (none as of the pin) it records that and
+  passes. A failure means a human decides: bump, or record why not.
+- `cargo deny` must pass (`deny.toml`, the `deny` CI job) at the old and the new commit.
+- Bump: pick a commit (normally the release tag's commit), change the one `rev =` of `etl` in the
+  workspace `Cargo.toml`, copy etl's `[patch.crates-io]` revisions if they changed, run
+  `cargo update -p etl`, update the table below and re-read the three places named under
+  "What was verified". Open one PR; CI (check script, `cargo deny`, tests) must be green.
 
 | | |
 |---|---|
@@ -17,9 +32,9 @@ fork at `ce3e70c`) are two packages. The sink never passes a type of one to the 
 etl's `PgLsn` to its own `Lsn(u64)` at the boundary.
 
 Licence note. The Apache-2.0 licence of etl itself is read from the repository. The licences of
-its transitive dependencies (sqlx, rustls, the forks) were not audited: this repository has no
-`cargo deny` configuration. etl's own `deny.toml` ignores two advisories (`RUSTSEC-2024-0436`,
-`RUSTSEC-2026-0543`, both "unmaintained"). A `cargo deny` pass belongs with the first release.
+its transitive dependencies (sqlx, rustls, the forks) are checked by `cargo deny` (`deny.toml`)
+on every change. etl's own `deny.toml` ignores two advisories (`RUSTSEC-2024-0436`,
+`RUSTSEC-2026-0543`, both "unmaintained").
 
 ## What was verified at this commit (OI11)
 

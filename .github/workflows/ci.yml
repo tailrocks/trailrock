@@ -23,15 +23,11 @@ jobs:
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install
       - run: cargo fmt --all --check
-      - name: supabase/etl is pinned by commit
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - name: supabase git dependencies are pinned by commit
         run: |
-          # docs/etl-pin.md: a floating branch would change the sink under a green build.
-          deps=$(grep -rnE 'github\.com/supabase/etl' --include=Cargo.toml . || true)
-          test -n "$deps" || { echo "no supabase/etl dependency found" >&2; exit 1; }
-          if echo "$deps" | grep -vE 'rev *= *"[0-9a-f]{40}"' || echo "$deps" | grep -E 'branch *=|tag *='; then
-            echo "supabase/etl must be pinned with rev = \"<40 hex>\", never branch or tag" >&2
-            exit 1
-          fi
+          bun scripts/check-etl-pin.ts
+          bun scripts/check-etl-pin.ts --self-test
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: trailrock-layers without features builds none of tonic, axum or juniper
         run: |
