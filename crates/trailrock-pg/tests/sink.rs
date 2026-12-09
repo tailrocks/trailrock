@@ -76,6 +76,7 @@ fn tables() -> Tables {
                 "flags",
                 "db_role",
                 "client_addr",
+                "redaction_request_id",
             ],
         ),
         widget: schema(
@@ -217,6 +218,7 @@ struct Stamp {
     operation: Option<Uuid>,
     role: &'static str,
     addr: Option<&'static str>,
+    redaction: Option<&'static str>,
 }
 
 impl Stamp {
@@ -226,6 +228,7 @@ impl Stamp {
             operation: Some(Uuid::now_v7()),
             role: "demo_app",
             addr: Some("10.1.2.3/32"),
+            redaction: None,
         }
     }
 
@@ -238,6 +241,14 @@ impl Stamp {
 
     fn role(self, role: &'static str) -> Self {
         Self { role, ..self }
+    }
+
+    /// The transaction setting `ca.redaction_request_id` the stamp copied.
+    fn redaction(self, request: &'static str) -> Self {
+        Self {
+            redaction: Some(request),
+            ..self
+        }
     }
 
     fn event(&self, t: &Tables, at: u64) -> Event {
@@ -266,6 +277,7 @@ impl Stamp {
                 Cell::Array(flags),
                 text(self.role),
                 self.addr.map_or(Cell::Null, text),
+                self.redaction.map_or(Cell::Null, text),
             ],
         )
     }
@@ -927,4 +939,92 @@ async fn etl_checkpoint_is_the_apply_position_minus_one() {
         .await
         .unwrap();
     assert_eq!(position.confirmed().await.unwrap(), Some(Lsn(99)));
+}
+
+/// The redaction stamp (plan 10, T4.9, OD-234): the row change of a case redaction holds a marker
+/// in place of the `keep` text, but only when a role of `redaction_roles` stamped the request.
+mod redaction {
+    use super::*;
+
+    const REQUEST: &str = "req-1";
+
+    fn redacting() -> Harness {
+        Harness::with(config().redaction_roles(["demo_redactor"]))
+    }
+
+    /// One update of a widget name by the given stamp; returns the stored stamp and row change.
+    async fn rename(
+        h: &Harness,
+        stamp: &Stamp,
+    ) -> (
+        trailrock_pg::sink::StampRecord,
+        trailrock_pg::sink::RowChange,
+    ) {
+        let before = widget_cells(1, "old secret", "n", 1);
+        let after = widget_cells(1, "new text", "n", 2);
+        h.deliver(transaction(
+            &h.t,
+            100,
+            stamp,
+            vec![widget_update(&h.t, 100, 2, before, after)],
+        ))
+        .await
+        .unwrap();
+        let mut stamps = h.store.stamps();
+        let mut rows = h.store.row_changes();
+        assert_eq!((stamps.len(), rows.len()), (1, 1));
+        (stamps.remove(0), rows.remove(0))
+    }
+
+    fn image(text: &Option<String>) -> serde_json::Map<String, serde_json::Value> {
+        serde_json::from_str(text.as_deref().expect("an image")).expect("the image is valid JSON")
+    }
+
+    #[tokio::test]
+    async fn redaction_row_change_holds_no_text() {
+        let h = redacting();
+        let stamp = Stamp::attributed().role("demo_redactor").redaction(REQUEST);
+        let (stamp, row) = rename(&h, &stamp).await;
+
+        let marker = format!(
+            "[erased: request {REQUEST}, {}]",
+            commit_date().format("%Y-%m-%d")
+        );
+        for text in [&row.before_text, &row.after_text] {
+            let image = image(text);
+            assert_eq!(image["name"], marker);
+            // Keys and values that are not text are not touched.
+            assert_eq!(image["id"], Uuid::from_u128(1).to_string());
+            assert!(image["row_version"].is_i64());
+            let raw = text.as_deref().unwrap();
+            assert!(!raw.contains("old secret") && !raw.contains("new text"));
+        }
+        assert_eq!(stamp.redaction_request_id.as_deref(), Some(REQUEST));
+        assert!(!row.flags.contains(&Flag::UntrustedContext));
+    }
+
+    #[tokio::test]
+    async fn app_role_cannot_hide_text() {
+        let h = redacting();
+        let stamp = Stamp::attributed().redaction(REQUEST);
+        let (stamp, row) = rename(&h, &stamp).await;
+
+        assert_eq!(image(&row.before_text)["name"], "old secret");
+        assert_eq!(image(&row.after_text)["name"], "new text");
+        assert_eq!(stamp.redaction_request_id, None);
+        assert!(stamp.flags.contains(&Flag::UntrustedContext));
+        assert!(row.flags.contains(&Flag::UntrustedContext));
+    }
+
+    #[tokio::test]
+    async fn stamp_without_the_setting_is_unchanged() {
+        let h = redacting();
+        let stamp = Stamp::attributed().role("demo_redactor");
+        let (stamp, row) = rename(&h, &stamp).await;
+
+        assert_eq!(image(&row.before_text)["name"], "old secret");
+        assert_eq!(image(&row.after_text)["name"], "new text");
+        assert_eq!(stamp.redaction_request_id, None);
+        assert!(!stamp.flags.contains(&Flag::UntrustedContext));
+    }
 }
