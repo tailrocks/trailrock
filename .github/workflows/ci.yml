@@ -25,3 +25,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
+        env:
+          # The Postgres integration tests need Docker: required on the x86-64 leg, skipped
+          # with a note on a runner that has none.
+          TRAILROCK_REQUIRE_DOCKER: ${{ matrix.os == 'ubuntu-26.04' && '1' || '0' }}

@@ -8,3 +8,12 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tokio-postgres.workspace = true
+
+[dev-dependencies]
+testcontainers-modules.workspace = true
+tokio.workspace = true
+uuid.workspace = true
