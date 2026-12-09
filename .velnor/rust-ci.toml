@@ -20,11 +20,11 @@ root = "."
 name = "Require Docker for the Postgres tests"
 run = 'echo "TRAILROCK_REQUIRE_DOCKER=1" >> "$GITHUB_ENV"'
 
-# The trybuild tests rebuild crates in a restored build tree; hardlinked cache entries are read-only there.
+# The trybuild tests rebuild ring in a restored build tree, where a replayed build-script output is read-only.
 [[test_setup]]
 root = "."
-name = "Copy cached build outputs instead of linking them"
-run = 'echo "MBX_CACHE_LINKS=false" >> "$GITHUB_ENV"'
+name = "Run build scripts for real"
+run = 'echo "MBX_BUILD_SCRIPT_EXECUTION=false" >> "$GITHUB_ENV"'
 
 [[lint]]
 kind = "jactionlint"
