@@ -5,6 +5,8 @@
 
 #[cfg(feature = "axum")]
 pub mod edge;
+#[cfg(feature = "juniper")]
+pub mod graphql;
 #[cfg(feature = "tonic")]
 pub mod grpc;
 pub mod operation;
