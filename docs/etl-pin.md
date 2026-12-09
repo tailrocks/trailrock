@@ -98,14 +98,55 @@ split over two deliveries, so the sink keeps the commit time of each open transa
 (`UnknownCommitDate`) instead of guessing a date. etl resumes at a commit boundary, so a replay
 starts at a `Begin`.
 
+## The T4.11 answers (plan 10, section 14, row T4.11)
+
+Each answer is read at the pinned commit. Paths are under `crates/etl/src/`; `apply/mod.rs` is
+`replication/apply/mod.rs`, `sync/mod.rs` is `replication/table_sync/mod.rs`, `store/base.rs` is
+`store/state/base.rs`. Line numbers are those of the file at the pin.
+
+1. **Where `snapshot_lsn` comes from.** `slot.consistent_point` of the per-table copy slot
+   (`sync/mod.rs:252` creates it with `create_table_copy_slot`, `:440` returns
+   `slot.consistent_point` as `start_lsn`, `:476` stores `TableState::SyncWait { lsn: start_lsn }`).
+   `Destination::write_table_rows` (`destination/base.rs:176`) never receives it, so the sink
+   fills `audit_ctl.table_copy.snapshot_lsn` from the table state (OI11) and uses `0/0` until then.
+2. **Which deliveries advance `confirmed_lsn`.** None of the sink's own deliveries do. etl
+   persists a checkpoint per worker type (`apply/mod.rs:3429`, `WorkerType::Apply` or
+   `TableSync { table_id }` from `:303`) from `process_syncing_tables_after_flush`, which runs
+   only for a write that completed `Durable` and whose batch ended at a commit, that is whose
+   metadata holds `commit_end_lsn` (`apply/mod.rs:2060`; the comment there says a batch cut inside
+   a huge transaction carries none and moves nothing). The checkpoint is written at `:3401` and is
+   monotonic (`store/base.rs:72`). A result of `Accepted` moves nothing: its commit end LSN is
+   carried into the next write (`apply/mod.rs:865-879`), and a later `Durable` covers it
+   cumulatively (`destination/base.rs:230-262`). A keepalive can therefore call `write_events`
+   with an empty vector and `RequireDurable` (`apply/mod.rs:2256-2264`), which the sink
+   answers like any delivery, `Durable` after everything queued before it is committed. So the checkpoint of the `Apply` worker is the one the sink reads
+   (`sink::EtlCheckpoint`); a `TableSync` checkpoint is not the position of the apply worker.
+3. **`tx_ordinal` of one transaction is the same on the apply and the sync worker.** Both run the
+   one `ApplyLoop` (`apply_worker.rs:346` and `table_sync_worker.rs:807` call `ApplyLoop::start`).
+   `OpenTransaction` (`apply/mod.rs:537-585`) numbers from 0: `Begin` takes 0 (`:2671`), each
+   `INSERT`, `UPDATE`, `DELETE` and `TRUNCATE` message takes the next number in
+   `next_change_ordinal` (`:3229`, `:3261`) before `should_apply_changes` is asked, so a message
+   for a table the worker does not own consumes its number and emits nothing (`:3239`,
+   `:3271`-`:3277`), and `Commit` takes the next (`:2712`). `Relation` and DDL messages take
+   none. The doc comment of `next_ordinal` (`:543-549`) states the guarantee: a row keeps the same
+   `EventPosition` whichever worker emits it. So `(commit_lsn, tx_ordinal)` is a stable key of a
+   row, and a replay by either worker hits the same `row_change` unique key.
+4. **The store contract.** The sink needs exactly the five `RecordStore` calls of
+   `crates/trailrock-pg/src/sink/store.rs`: `write_batch` (one transaction, insert-if-free,
+   duplicate or conflict by K16), `find_stamp(source_id, commit_lsn)`, `parked_at(source_id,
+   commit_lsns)`, `parked_through(source_id, through, limit)` and `begin_table_copy(source_id,
+   schema, table, started)` (first call wins). The position is read from `ApplyPosition`, not from
+   the store.
+
 ## Not verified
 
 - No pipeline ran against a live Postgres: the column cells of `trailrock.tx_context` (the enum
   `actor_kind`, the enum array `flags`, `inet client_addr`) are decoded from `Cell::String` and
   `ArrayCell::String`, the shape etl gives unknown types, but that mapping is not checked here.
-- A test that compares `tx_ordinal` of one transaction between an apply-worker and a sync-worker
-  delivery, and a test that shows which deliveries advance the checkpoint, need a running
-  pipeline. The reading of the source above stands in for them until then.
+- The two tests of the T4.11 row (a `tx_ordinal` comparison between an apply-worker and a
+  sync-worker delivery, and a test that shows which deliveries advance the checkpoint) need a
+  running pipeline against a live Postgres. The reading of the source above ("The T4.11
+  answers") stands in for them until then; a pipeline test lands with the sink integration tests.
 
 Refresh the pin: pick a commit of `supabase/etl` main, change the one `rev =` in the workspace
 `Cargo.toml` and the `sqlx` patch revisions if etl's `[patch.crates-io]` changed, update the table
