@@ -8,12 +8,16 @@
 //! [`check`] (the `trailrock-pg check` command) compares the catalog with the registry.
 //! With the feature `deadpool`, `AuditedTransaction` opens a transaction that carries its
 //! operation and writes semantic events to the outbox.
+//! With the feature `sink`, [`sink::Sink`] is the supabase/etl destination that moves stamps,
+//! outbox rows and row changes into a record store.
 
 #[cfg(feature = "deadpool")]
 mod audited_tx;
 mod check;
 mod install;
 mod register;
+#[cfg(feature = "sink")]
+pub mod sink;
 
 #[cfg(feature = "deadpool")]
 pub use audited_tx::{AuditedTransaction, AuditedTxError, EventFields, Severity};
