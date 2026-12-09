@@ -1,0 +1,61 @@
+# Generator input for velnor-gen. Run `velnor-gen --root . generate` after a change.
+runner = "ubuntu-26.04-scale-set"
+hosted = false
+required_check = "Required"
+default_branch = "main"
+docs = "post_merge"
+shape = "lint-test"
+external_workflows = [".github/workflows/etl-pin-recheck.yml"]
+workspace_features = ["axum", "tokio", "juniper", "egress", "tonic", "deadpool", "sink"]
+
+[public_sources]
+git = ["https://github.com/supabase/etl", "https://github.com/supabase/rust-postgres", "https://github.com/supabase/sqlx"]
+
+[ci]
+skip_push_after_merge_group = true
+
+# mbx breaks the trybuild tests (rustc: output file of ring is not writeable) and the cache-waste check needs its reports, so the job builds with plain cargo.
+[cache]
+mbx = false
+
+# The Postgres integration tests need Docker; the scale-set runner has it, so they must not skip.
+[[test_setup]]
+root = "."
+name = "Require Docker for the Postgres tests"
+run = 'echo "TRAILROCK_REQUIRE_DOCKER=1" >> "$GITHUB_ENV"'
+
+[[lint]]
+kind = "jactionlint"
+config = ".github/jactionlint.yaml"
+
+[[lint]]
+kind = "mise-task"
+id = "etl-pin"
+name = "supabase git dependencies are pinned by commit"
+task = "etl-pin"
+tools = ["bun"]
+timeout_minutes = 5
+
+[[lint]]
+kind = "mise-task"
+id = "layers-no-features"
+name = "trailrock-layers builds without transport crates"
+task = "layers-no-features"
+tools = ["rust", "mr-boxington"]
+timeout_minutes = 20
+
+[[lint]]
+kind = "mise-task"
+id = "deny"
+name = "cargo-deny"
+task = "deny"
+tools = ["rust", "cargo-deny", "mr-boxington"]
+timeout_minutes = 10
+
+[[lint]]
+kind = "mise-task"
+id = "runner-labels"
+name = "workflow runner labels are permitted"
+task = "runner-labels"
+tools = ["bun"]
+timeout_minutes = 5

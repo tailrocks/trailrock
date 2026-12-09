@@ -1,0 +1,8 @@
+profile: correctness
+generated-files: report
+config-variables:
+  - VELNOR_DEPS_APP_ID
+self-hosted-runner:
+  labels:
+    - velnor
+    - ubuntu-26.04-scale-set
