@@ -122,14 +122,14 @@ pub const INSERT_WIDGET: &str =
     "INSERT INTO public.widget (tenant_id, id) VALUES (uuidv7(), uuidv7())";
 
 /// A database with the schema installed and `public.widget` registered as an audited table.
-/// The app role may insert into it and truncate it, so only the capture can refuse.
+/// The app role may write and truncate it, so only the capture can refuse.
 pub async fn with_widget() -> Option<(Db, Client)> {
     let (db, admin) = installed().await?;
     admin
         .batch_execute(&format!(
             "CREATE TABLE public.widget (
                  tenant_id uuid NOT NULL, id uuid NOT NULL, name text, PRIMARY KEY (tenant_id, id));
-             GRANT INSERT, TRUNCATE ON public.widget TO {APP_ROLE};"
+             GRANT INSERT, UPDATE, DELETE, TRUNCATE ON public.widget TO {APP_ROLE};"
         ))
         .await
         .unwrap();
@@ -142,7 +142,7 @@ pub async fn bypass_role(admin: &Client, name: &str) {
     admin
         .batch_execute(&format!(
             "CREATE ROLE {name} LOGIN PASSWORD '{name}' IN ROLE trailrock_bypass;
-             GRANT INSERT, TRUNCATE ON public.widget TO {name};"
+             GRANT INSERT, UPDATE, DELETE, TRUNCATE ON public.widget TO {name};"
         ))
         .await
         .unwrap();
