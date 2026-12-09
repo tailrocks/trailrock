@@ -3,6 +3,8 @@
 //! the transport adapters that carry it. OpenTelemetry is the propagation library only:
 //! there is no SDK and no exporter.
 
+#[cfg(feature = "axum")]
+pub mod edge;
 #[cfg(feature = "tonic")]
 pub mod grpc;
 pub mod operation;

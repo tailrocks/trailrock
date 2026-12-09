@@ -13,6 +13,7 @@ publish = false
 unsafe_code = "forbid"
 
 [workspace.dependencies]
+axum = { version = "0.8", default-features = false }
 chrono = { version = "0.4", features = ["serde"] }
 deadpool-postgres = "0.15"
 hmac = "0.12"
