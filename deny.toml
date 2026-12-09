@@ -5,6 +5,7 @@ all-features = true
 
 [advisories]
 ignore = [
+    { id = "RUSTSEC-2026-0440", reason = "astral-tokio-tar is unmaintained; it is reached only through the dev-only testcontainers dependency and never ships in a release binary." },
     { id = "RUSTSEC-2026-0543", reason = "chrono is reported unmaintained. It is the timestamp type of the audit model and the Postgres driver binds it; there is no vulnerability, and a replacement would change the stored column types." },
 ]
 

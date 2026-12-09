@@ -1,0 +1,18 @@
+version = "0.1.127"
+commit = "f2eca4dd5972b6f36af8e5a6ae3653e22f86d990"
+
+[velnor-ci]
+linux-arm64 = "c1b6a25f89327c5bee08e4570cfbce464d77630eff2f920871c1de1fd55f8ec7"
+linux-x64 = "9aba9010b0ce70acca5181a1bb464f98a582962db0651e2b25bf8e7ff04e3753"
+
+[velnor-ci-binary]
+linux-arm64 = "5aa0913084b648945f454f5d95e1add7d3deb5e74a82dc803f0d1fc26f613ca6"
+linux-x64 = "0e7d1d4affc8a096f549f3787c824851d7453279fba72e309bc06bafe0524fbf"
+
+[velnor-gen]
+linux-arm64 = "e09fbc6b322accc73c5bfa5eaadb4687612b847afa6158c66934e8fe39a03ed9"
+linux-x64 = "f681764c68531fe1db387d6a4fdcb239ecf83b7b4b364118297d8af8833a6ad9"
+
+[velnor-gen-binary]
+linux-arm64 = "f427a2898ae63727e0d815a90996740ad88bfbf3538fea2b321033f71c1f47fb"
+linux-x64 = "dbe346b417190285e5564ad6fbd9bc6ef967e04b51e88ad597727b7f52145ee7"
