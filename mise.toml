@@ -27,6 +27,10 @@ env = { MBX_CARGO_SHIM_MODE = "1" }
 description = "The supabase git dependencies are pinned by commit"
 run = ["bun scripts/check-etl-pin.ts", "bun scripts/check-etl-pin.ts --self-test"]
 
+[tasks.runner-labels]
+description = "Workflow runner labels are permitted"
+run = ["bun scripts/check-runner-labels.ts", "bun test scripts/check-runner-labels.test.ts"]
+
 [tasks.layers-no-features]
 description = "trailrock-layers without features builds none of tonic, axum or juniper"
 run = '''
