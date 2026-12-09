@@ -1,0 +1,42 @@
+min_version = "2026.12.0"
+
+[tools]
+rust = { version = "1.100.1", profile = "minimal", components = [
+  "clippy",
+  "rustfmt",
+], targets = [
+  "aarch64-unknown-linux-gnu",
+  "x86_64-unknown-linux-gnu",
+], mr_boxington = true }
+mr-boxington = "1.32.0"
+bun = "1.4.5"
+cargo-deny = "0.20.2"
+jactionlint = "2.3.0"
+"aqua:nextest-rs/nextest/cargo-nextest" = "0.9.149"
+
+[settings]
+cargo.binstall = true
+idiomatic_version_file_enable_tools = ["rust"]
+lockfile = true
+
+[wrappers.cargo]
+command = "mbx"
+env = { MBX_CARGO_SHIM_MODE = "1" }
+
+[tasks.etl-pin]
+description = "The supabase git dependencies are pinned by commit"
+run = ["bun scripts/check-etl-pin.ts", "bun scripts/check-etl-pin.ts --self-test"]
+
+[tasks.layers-no-features]
+description = "trailrock-layers without features builds none of tonic, axum or juniper"
+run = '''
+cargo build --locked -p trailrock-layers
+if cargo tree --locked -p trailrock-layers -e normal --prefix none | grep -E '^(tonic|axum|juniper) '; then
+  echo "a transport crate is not optional" >&2
+  exit 1
+fi
+'''
+
+[tasks.deny]
+description = "cargo-deny policy"
+run = "cargo deny check"
