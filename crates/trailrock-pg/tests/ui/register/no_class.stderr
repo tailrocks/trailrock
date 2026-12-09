@@ -1,0 +1,12 @@
+error: audited_table! needs `schema`, `table`, `class` (evidence or personal), `key` and `columns`, in that order; every column takes keep, hash or omit and `tenant_id` must be one of them
+ --> tests/ui/register/no_class.rs:1:1
+  |
+1 | / trailrock_pg::audited_table! {
+2 | |     #[allow(dead_code)]
+3 | |     WIDGET {
+4 | |         schema: "public",
+... |
+9 | | }
+  | |_^
+  |
+  = note: this error originates in the macro `trailrock_pg::audited_table` (in Nightly builds, run with -Z macro-backtrace for more info)

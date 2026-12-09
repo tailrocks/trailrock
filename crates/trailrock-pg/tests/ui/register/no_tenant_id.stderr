@@ -1,0 +1,23 @@
+error[E0080]: evaluation panicked: an audited table needs a `tenant_id` column (rule K5)
+  --> tests/ui/register/no_tenant_id.rs:1:1
+   |
+ 1 | / trailrock_pg::audited_table! {
+ 2 | |     #[allow(dead_code)]
+ 3 | |     WIDGET {
+ 4 | |         schema: "public",
+...  |
+10 | | }
+   | |_^ evaluation of `_` failed inside this call
+   |
+note: inside `AuditedTable::validate`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/register.rs
+   |
+   | /         assert!(
+   | |             declares(self.columns, "tenant_id"),
+   | |             "an audited table needs a `tenant_id` column (rule K5)"
+   | |         );
+   | |_________- in this macro invocation
