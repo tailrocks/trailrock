@@ -80,7 +80,10 @@ mod tests {
             .layer(from_fn(edge_operation));
         let mut request = Request::new(Body::empty());
         for (name, value) in headers {
-            request.headers_mut().append(*name, value.parse().unwrap());
+            request.headers_mut().append(
+                HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                value.parse().unwrap(),
+            );
         }
         let response = app.oneshot(request).await.unwrap();
         assert!(
