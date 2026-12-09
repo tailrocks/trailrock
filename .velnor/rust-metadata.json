@@ -1,0 +1,428 @@
+{
+  "roots": {
+    "Cargo.toml": {
+      "target_dir": "target",
+      "members": [
+        {
+          "name": "trailrock-core",
+          "version": "0.1.0",
+          "manifest": "crates/trailrock-core/Cargo.toml",
+          "dependencies": [
+            {
+              "name": "chrono",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "serde"
+              ]
+            },
+            {
+              "name": "hmac",
+              "kind": "normal",
+              "manifest": null
+            },
+            {
+              "name": "serde",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "derive"
+              ]
+            },
+            {
+              "name": "serde_json",
+              "kind": "normal",
+              "manifest": null
+            },
+            {
+              "name": "sha2",
+              "kind": "normal",
+              "manifest": null
+            },
+            {
+              "name": "thiserror",
+              "kind": "normal",
+              "manifest": null
+            },
+            {
+              "name": "uuid",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "v7",
+                "serde"
+              ]
+            },
+            {
+              "name": "proptest",
+              "kind": "dev",
+              "manifest": null
+            }
+          ],
+          "targets": [
+            {
+              "name": "trailrock_core",
+              "kinds": [
+                "lib"
+              ],
+              "tests": true,
+              "doctest": true,
+              "source": "crates/trailrock-core/src/lib.rs",
+              "requires_features": false
+            }
+          ]
+        },
+        {
+          "name": "trailrock-layers",
+          "version": "0.1.0",
+          "manifest": "crates/trailrock-layers/Cargo.toml",
+          "dependencies": [
+            {
+              "name": "axum",
+              "kind": "normal",
+              "manifest": null,
+              "optional": true
+            },
+            {
+              "name": "http",
+              "kind": "normal",
+              "manifest": null,
+              "optional": true
+            },
+            {
+              "name": "juniper",
+              "kind": "normal",
+              "manifest": null,
+              "optional": true
+            },
+            {
+              "name": "opentelemetry",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "futures"
+              ]
+            },
+            {
+              "name": "tokio",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "macros",
+                "rt",
+                "time"
+              ],
+              "optional": true
+            },
+            {
+              "name": "tonic",
+              "kind": "normal",
+              "manifest": null,
+              "optional": true
+            },
+            {
+              "name": "tower",
+              "kind": "normal",
+              "manifest": null,
+              "optional": true
+            },
+            {
+              "name": "trailrock-core",
+              "kind": "normal",
+              "manifest": "crates/trailrock-core/Cargo.toml"
+            },
+            {
+              "name": "http",
+              "kind": "dev",
+              "manifest": null
+            },
+            {
+              "name": "juniper",
+              "kind": "dev",
+              "manifest": null
+            },
+            {
+              "name": "tokio",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "macros",
+                "rt",
+                "time"
+              ]
+            },
+            {
+              "name": "tower",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "util"
+              ]
+            },
+            {
+              "name": "uuid",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "v7",
+                "serde"
+              ]
+            }
+          ],
+          "targets": [
+            {
+              "name": "trailrock_layers",
+              "kinds": [
+                "lib"
+              ],
+              "tests": true,
+              "doctest": true,
+              "source": "crates/trailrock-layers/src/lib.rs",
+              "requires_features": false
+            }
+          ],
+          "features": [
+            "axum",
+            "egress",
+            "juniper",
+            "tokio",
+            "tonic"
+          ]
+        },
+        {
+          "name": "trailrock-pg",
+          "version": "0.1.0",
+          "manifest": "crates/trailrock-pg/Cargo.toml",
+          "dependencies": [
+            {
+              "name": "chrono",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "serde"
+              ],
+              "optional": true
+            },
+            {
+              "name": "deadpool-postgres",
+              "kind": "normal",
+              "manifest": null,
+              "optional": true
+            },
+            {
+              "name": "etl",
+              "kind": "normal",
+              "manifest": null,
+              "optional": true
+            },
+            {
+              "name": "serde",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "derive"
+              ],
+              "optional": true
+            },
+            {
+              "name": "serde_json",
+              "kind": "normal",
+              "manifest": null,
+              "optional": true
+            },
+            {
+              "name": "sha2",
+              "kind": "normal",
+              "manifest": null,
+              "optional": true
+            },
+            {
+              "name": "thiserror",
+              "kind": "normal",
+              "manifest": null
+            },
+            {
+              "name": "tokio",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "macros",
+                "rt",
+                "time"
+              ]
+            },
+            {
+              "name": "tokio-postgres",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "with-uuid-1",
+                "with-serde_json-1",
+                "with-chrono-0_4"
+              ]
+            },
+            {
+              "name": "trailrock-core",
+              "kind": "normal",
+              "manifest": "crates/trailrock-core/Cargo.toml"
+            },
+            {
+              "name": "uuid",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "v7",
+                "serde"
+              ],
+              "optional": true
+            },
+            {
+              "name": "chrono",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "serde"
+              ]
+            },
+            {
+              "name": "etl",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "test-utils"
+              ]
+            },
+            {
+              "name": "serde",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "derive"
+              ]
+            },
+            {
+              "name": "serde_json",
+              "kind": "dev",
+              "manifest": null
+            },
+            {
+              "name": "testcontainers-modules",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "postgres"
+              ]
+            },
+            {
+              "name": "trybuild",
+              "kind": "dev",
+              "manifest": null
+            },
+            {
+              "name": "uuid",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "v7",
+                "serde"
+              ]
+            }
+          ],
+          "targets": [
+            {
+              "name": "trailrock_pg",
+              "kinds": [
+                "lib"
+              ],
+              "tests": true,
+              "doctest": true,
+              "source": "crates/trailrock-pg/src/lib.rs",
+              "requires_features": false
+            },
+            {
+              "name": "trailrock-pg",
+              "kinds": [
+                "bin"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/trailrock-pg/src/main.rs",
+              "requires_features": false
+            },
+            {
+              "name": "audited_tx",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/trailrock-pg/tests/audited_tx.rs",
+              "requires_features": false
+            },
+            {
+              "name": "enforcement",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/trailrock-pg/tests/enforcement.rs",
+              "requires_features": false
+            },
+            {
+              "name": "install",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/trailrock-pg/tests/install.rs",
+              "requires_features": false
+            },
+            {
+              "name": "register",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/trailrock-pg/tests/register.rs",
+              "requires_features": false
+            },
+            {
+              "name": "sink",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/trailrock-pg/tests/sink.rs",
+              "requires_features": false
+            },
+            {
+              "name": "stamp",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/trailrock-pg/tests/stamp.rs",
+              "requires_features": false
+            }
+          ],
+          "features": [
+            "deadpool",
+            "sink"
+          ]
+        }
+      ]
+    }
+  },
+  "manifests": {
+    "Cargo.toml": "aa5b842c83441bba08282cd8f93b32e74812cfb4c1d62c473747597d884af806",
+    "crates/trailrock-core/Cargo.toml": "56d3fbac8051b8c25fd10d3b20575ea18e315d65b5a1b6f2d1b98541c1ae56ce",
+    "crates/trailrock-layers/Cargo.toml": "da4046a97203fc14317f75aa9a62e1a5bc31aaaaf8e2c184a3c57a94526ad61c",
+    "crates/trailrock-pg/Cargo.toml": "726228ef0b8f53f4f91605a06154d18c244eeca2430d86cbc3e6f4e21ff9a24c"
+  },
+  "layout": "5cd4d0683b17cbb3783da02c51ab2454f951535333c2f8e5922df5941dbc4253"
+}
