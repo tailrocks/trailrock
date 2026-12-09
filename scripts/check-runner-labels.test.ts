@@ -134,7 +134,7 @@ describe("runner label policy", () => {
   test("accepts scale-set primary and hosted fork runners", async () => {
     const root = await fixture({
       ".github/workflows/ci.yml": "jobs:\n  check:\n    runs-on: [ubuntu-26.04-scale-set, ubuntu-26.04]\n",
-      ".velnor/rust-ci.toml": 'runner = "ubuntu-26.04-scale-set"\nfork_runner = "ubuntu-26.04"\npublish_runner = "ubuntu-26.04-arm"\n',
+      ".velnor/rust-ci.toml": 'runner = "ubuntu-26.04-scale-set"\nfork_runner = "ubuntu-26.04"\npublish_runner = "ubuntu-26.04-scale-set"\n',
     });
     expect(run(root).status).toBe(0);
   });
@@ -153,6 +153,13 @@ describe("runner label policy", () => {
     "runs-on:\n      - ${{ matrix.runner }}",
   ])("rejects unsupported YAML job form: %s", async (runner) => {
     const root = await fixture({ ".github/workflows/ci.yml": `jobs:\n  check:\n    ${runner.replaceAll("\n", "\n    ")}\n    steps:\n      - run: |\n          echo runs-on: ubuntu-latest\n` });
+    expect(run(root).status).toBe(1);
+  });
+
+  test.each(["ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-latest"])("rejects hosted publish runner %s", async (label) => {
+    const root = await fixture({
+      ".velnor/rust-ci.toml": `runner = "ubuntu-26.04-scale-set"\nfork_runner = "ubuntu-26.04"\npublish_runner = "${label}"\n`,
+    });
     expect(run(root).status).toBe(1);
   });
 

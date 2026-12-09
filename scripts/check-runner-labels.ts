@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 const workflowLabels = new Set(["ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-26.04-scale-set"]);
 const hostedLabels = new Set(["ubuntu-26.04", "ubuntu-26.04-arm"]);
+const publishLabels = new Set(["ubuntu-26.04-scale-set"]);
 const velnorRunnerPrefix =
   "${{ (!startsWith(github.event_name, 'pull_request') || " +
   "github.event.pull_request.head.repo.full_name == github.repository) && ";
@@ -105,14 +106,14 @@ function checkToml(source: string): Diagnostic[] {
 
   validate("runner", config.runner, workflowLabels, 0);
   validate("fork_runner", config.fork_runner, hostedLabels, 0);
-  validate("publish_runner", config.publish_runner, hostedLabels, 0);
+  validate("publish_runner", config.publish_runner, publishLabels, 0);
   if (Array.isArray(config.image)) {
     const imageStarts = lines.flatMap((line, index) =>
       /^\s*\[\[\s*image\s*\]\]/.test(line) ? [index] : [],
     );
     for (const [index, image] of config.image.entries()) {
       if (isRecord(image)) {
-        validate("publish_runner", image.publish_runner, hostedLabels, imageStarts[index] ?? 0);
+        validate("publish_runner", image.publish_runner, publishLabels, imageStarts[index] ?? 0);
       }
     }
   }
