@@ -26,6 +26,9 @@ pub enum Finding {
     Unlogged { table: String },
     /// The before image of an update or delete is not complete.
     ReplicaIdentityNotFull { table: String },
+    /// The deferred trigger that refuses a commit without an operation (K2) is missing, disabled
+    /// or no longer deferred.
+    EnforcementOff,
 }
 
 impl fmt::Display for Finding {
@@ -48,6 +51,10 @@ impl fmt::Display for Finding {
             Self::ReplicaIdentityNotFull { table } => {
                 write!(f, "{table}: REPLICA IDENTITY is not FULL")
             }
+            Self::EnforcementOff => write!(
+                f,
+                "trailrock.tx_context: trigger require_operation is missing, disabled or not deferred"
+            ),
         }
     }
 }
@@ -96,6 +103,14 @@ async fn inspect(
         columns_without_policy: row.get(5),
     })
 }
+
+/// Whether the commit-time enforcement trigger (K2) is in place: a constraint trigger, deferred,
+/// enabled for ordinary sessions.
+const ENFORCEMENT: &str = "
+    SELECT EXISTS (SELECT 1 FROM pg_trigger
+                    WHERE tgrelid = 'trailrock.tx_context'::regclass AND tgname = 'require_operation'
+                      AND tgconstraint <> 0 AND tgdeferrable AND tginitdeferred
+                      AND tgenabled IN ('O', 'A'))";
 
 /// What a table must have. A kit table needs only its publication; an audited table needs more.
 struct Expect {
@@ -195,6 +210,9 @@ pub async fn check(
     for (schema, table, expect) in kit.into_iter().chain(audited) {
         let seen = inspect(client, &schema, &table).await?;
         judge(&format!("{schema}.{table}"), seen, expect, &mut findings);
+    }
+    if !client.query_one(ENFORCEMENT, &[]).await?.get::<_, bool>(0) {
+        findings.push(Finding::EnforcementOff);
     }
     Ok(findings)
 }

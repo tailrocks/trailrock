@@ -106,3 +106,52 @@ pub async fn column(admin: &Client, sql: &str) -> Vec<String> {
         .map(|row| row.get(0))
         .collect()
 }
+
+trailrock_pg::audited_table! {
+    pub WIDGET {
+        schema: "public",
+        table: "widget",
+        class: evidence,
+        key: [tenant_id, id],
+        columns: { tenant_id: keep, id: keep, name: omit },
+    }
+}
+
+/// Inserts one widget row; the app role may run it.
+pub const INSERT_WIDGET: &str =
+    "INSERT INTO public.widget (tenant_id, id) VALUES (uuidv7(), uuidv7())";
+
+/// A database with the schema installed and `public.widget` registered as an audited table.
+/// The app role may insert into it and truncate it, so only the capture can refuse.
+pub async fn with_widget() -> Option<(Db, Client)> {
+    let (db, admin) = installed().await?;
+    admin
+        .batch_execute(&format!(
+            "CREATE TABLE public.widget (
+                 tenant_id uuid NOT NULL, id uuid NOT NULL, name text, PRIMARY KEY (tenant_id, id));
+             GRANT INSERT, TRUNCATE ON public.widget TO {APP_ROLE};"
+        ))
+        .await
+        .unwrap();
+    trailrock_pg::register(&admin, &WIDGET).await.unwrap();
+    Some((db, admin))
+}
+
+/// A login role that is a member of `trailrock_bypass`, like a migration or admin session.
+pub async fn bypass_role(admin: &Client, name: &str) {
+    admin
+        .batch_execute(&format!(
+            "CREATE ROLE {name} LOGIN PASSWORD '{name}' IN ROLE trailrock_bypass;
+             GRANT INSERT, TRUNCATE ON public.widget TO {name};"
+        ))
+        .await
+        .unwrap();
+}
+
+/// The SQLSTATE-free message of a failed statement.
+pub fn message(error: &tokio_postgres::Error) -> String {
+    error
+        .as_db_error()
+        .map(|e| e.message().to_owned())
+        .unwrap_or_else(|| format!("{error:?}"))
+}
