@@ -14,17 +14,15 @@ git = ["https://github.com/supabase/etl", "https://github.com/supabase/rust-post
 [ci]
 skip_push_after_merge_group = true
 
+# mbx breaks the trybuild tests (rustc: output file of ring is not writeable) and the cache-waste check needs its reports, so the job builds with plain cargo.
+[cache]
+mbx = false
+
 # The Postgres integration tests need Docker; the scale-set runner has it, so they must not skip.
 [[test_setup]]
 root = "."
 name = "Require Docker for the Postgres tests"
 run = 'echo "TRAILROCK_REQUIRE_DOCKER=1" >> "$GITHUB_ENV"'
-
-# mbx corrupts the trybuild build tree (rustc: output file of ring is not writeable).
-[[test_setup]]
-root = "."
-name = "Bypass mbx for the trybuild tests"
-run = 'echo "MBX_DISABLE=1" >> "$GITHUB_ENV"'
 
 [[lint]]
 kind = "jactionlint"
