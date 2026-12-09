@@ -65,6 +65,10 @@ pub struct StampRecord {
     pub flags: Vec<Flag>,
     pub db_role: String,
     pub client_addr: Option<IpAddr>,
+    /// The id of a legal redaction request (`tx_context.redaction_request_id`). The sink keeps it
+    /// only when the stamp comes from a role in `redaction_roles`; a row of such a transaction
+    /// stores a marker in place of its `keep` text (plan 10, section 7.4).
+    pub redaction_request_id: Option<String>,
     /// The commit time of the stamped transaction.
     pub occurred_date: DateTime<Utc>,
 }

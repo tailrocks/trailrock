@@ -20,7 +20,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use trailrock_core::{
     ActorKind, Flag,
-    policy::{HashKeys, Row, TablePolicy},
+    policy::{ColumnPolicy, HashKeys, Row, TablePolicy},
 };
 use uuid::Uuid;
 
@@ -64,6 +64,9 @@ pub struct SinkConfig {
     /// The roles of the service (`<d>_app`, `<d>_system`). A stamp from another role is flagged
     /// `foreign_session` (K10).
     pub app_roles: Vec<String>,
+    /// The roles whose stamp may carry a redaction request id (OD-234). The same id from another
+    /// role changes nothing and flags the stamp `untrusted_context`.
+    pub redaction_roles: Vec<String>,
     /// The size of the stamp cache. There is no time limit.
     pub cache_capacity: usize,
     tables: BTreeMap<(String, String), TablePolicy>,
@@ -80,6 +83,7 @@ impl SinkConfig {
             source: source.into(),
             source_id,
             app_roles: app_roles.into_iter().map(Into::into).collect(),
+            redaction_roles: Vec::new(),
             cache_capacity: 10_000,
             tables: BTreeMap::new(),
             hash_keys: HashKeys::new(),
@@ -95,6 +99,13 @@ impl SinkConfig {
         policy: TablePolicy,
     ) -> Self {
         self.tables.insert((schema.into(), table.into()), policy);
+        self
+    }
+
+    /// The roles that may stamp a legal redaction (the `redaction_roles` of the source).
+    #[must_use]
+    pub fn redaction_roles(mut self, roles: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.redaction_roles = roles.into_iter().map(Into::into).collect();
         self
     }
 
@@ -185,12 +196,57 @@ fn derived_operation_id(source_id: &SourceId, commit_lsn: Lsn, date: DateTime<Ut
     Uuid::from_bytes(bytes)
 }
 
-fn joined(mut row: RowChange, stamp: &StampRecord) -> RowChange {
+fn joined(
+    cfg: &SinkConfig,
+    mut row: RowChange,
+    stamp: &StampRecord,
+) -> Result<RowChange, SinkError> {
     row.operation_id = Some(stamp.operation_id);
     row.db_role = Some(stamp.db_role.clone());
     row.client_addr = stamp.client_addr;
     row.flags.clone_from(&stamp.flags);
-    row
+    if let Some(request) = &stamp.redaction_request_id {
+        let marker = format!(
+            "[erased: request {request}, {}]",
+            stamp.occurred_date.format("%Y-%m-%d")
+        );
+        erase_keep_text(cfg, &mut row, &marker)?;
+    }
+    Ok(row)
+}
+
+/// Replaces every `keep` text field of both images by `marker`, so the row change of a legal
+/// redaction does not copy the erased text into a new audit row (OD-234). A key column stays,
+/// because it identifies the row, and so does any value that is not a string.
+fn erase_keep_text(cfg: &SinkConfig, row: &mut RowChange, marker: &str) -> Result<(), SinkError> {
+    let Some(policy) = cfg
+        .tables
+        .get(&(row.schema_name.clone(), row.table_name.clone()))
+    else {
+        return Ok(());
+    };
+    let table = format!("{}.{}", row.schema_name, row.table_name);
+    let bad = |problem: serde_json::Error| SinkError::Column {
+        table: table.clone(),
+        column: String::new(),
+        problem: problem.to_string(),
+    };
+    for text in [&mut row.before_text, &mut row.after_text] {
+        let Some(json) = text.as_deref() else {
+            continue;
+        };
+        let mut image: Row = serde_json::from_str(json).map_err(bad)?;
+        for (column, value) in &mut image {
+            if value.is_string()
+                && !policy.key_columns.contains(column)
+                && matches!(policy.columns.get(column), Some(ColumnPolicy::Keep))
+            {
+                *value = Value::String(marker.to_owned());
+            }
+        }
+        *text = Some(serde_json::to_string(&image).map_err(bad)?);
+    }
+    Ok(())
 }
 
 fn stamp_missing(mut row: RowChange) -> RowChange {
@@ -356,7 +412,7 @@ impl<S: RecordStore, P: ApplyPosition> Core<S, P> {
         match self.stamp_for(local, row.commit_lsn).await? {
             Some(stamp) => {
                 batch.resolved.push(row.key());
-                batch.row_changes.push(joined(row, &stamp));
+                batch.row_changes.push(joined(&self.cfg, row, &stamp)?);
             }
             None if position >= Some(row.commit_lsn) => {
                 self.stats.stamp_missing.fetch_add(1, Ordering::Relaxed);
@@ -717,6 +773,17 @@ fn parse_stamp(
     if !cfg.app_roles.contains(&db_role) && !flags.contains(&Flag::ForeignSession) {
         flags.push(Flag::ForeignSession);
     }
+    // OD-234: only a listed role may stamp a redaction, so an app role cannot hide its own text.
+    let redaction_request_id = match view.opt_text("redaction_request_id")? {
+        Some(request) if cfg.redaction_roles.contains(&db_role) => Some(request),
+        Some(_) => {
+            if !flags.contains(&Flag::UntrustedContext) {
+                flags.push(Flag::UntrustedContext);
+            }
+            None
+        }
+        None => None,
+    };
     let actor_kind = view.text("actor_kind")?;
     let actor_kind = serde_json::from_value::<ActorKind>(Value::String(actor_kind.clone()))
         .map_err(|_| bad("actor_kind", format!("unknown actor kind {actor_kind}")))?;
@@ -737,6 +804,7 @@ fn parse_stamp(
         flags,
         db_role,
         client_addr: view.opt_addr("client_addr")?,
+        redaction_request_id,
         occurred_date: date,
     })
 }
