@@ -4,9 +4,10 @@
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
+    fmt::Write as _,
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
@@ -131,6 +132,80 @@ pub struct SinkStats {
     pub conflicts: AtomicU64,
     /// Rows written as `stamp_missing`.
     pub stamp_missing: AtomicU64,
+    /// Stamps flagged `foreign_session`: written by a role outside `app_roles` (K10).
+    pub foreign_session: AtomicU64,
+    /// Stamps flagged `untrusted_context`: a redaction request id from a role not allowed to
+    /// stamp one (OD-234).
+    pub untrusted_context: AtomicU64,
+    /// Whether the last delivery of events failed with an error the sink cannot pass (a
+    /// `Partial` update row, no before image, an undecodable row). Cleared by the next delivery
+    /// that applies.
+    pub halted: AtomicBool,
+}
+
+impl SinkStats {
+    fn note_stamp(&self, stamp: &StampRecord) {
+        for (flag, counter) in [
+            (Flag::ForeignSession, &self.foreign_session),
+            (Flag::UntrustedContext, &self.untrusted_context),
+        ] {
+            if stamp.flags.contains(&flag) {
+                counter.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// The counters in the Prometheus text format, for the owner's `/metrics` route.
+    pub fn render_prometheus(&self) -> String {
+        let count = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
+        let metrics = [
+            (
+                "trailrock_pipeline_halted",
+                "gauge",
+                "1 while the sink is stopped on an error it cannot pass.",
+                u64::from(self.halted.load(Ordering::Relaxed)),
+            ),
+            (
+                "trailrock_stamp_missing_total",
+                "counter",
+                "Rows written as stamp_missing.",
+                count(&self.stamp_missing),
+            ),
+            (
+                "trailrock_foreign_session_total",
+                "counter",
+                "Stamps flagged foreign_session.",
+                count(&self.foreign_session),
+            ),
+            (
+                "trailrock_untrusted_context_total",
+                "counter",
+                "Stamps flagged untrusted_context.",
+                count(&self.untrusted_context),
+            ),
+            (
+                "trailrock_record_conflicts_total",
+                "counter",
+                "Records that clashed with a different stored record.",
+                count(&self.conflicts),
+            ),
+            (
+                "trailrock_unclassified_column_total",
+                "counter",
+                "Columns seen with no policy, omitted.",
+                count(&self.unclassified_columns),
+            ),
+        ];
+        let mut text = String::new();
+        for (name, kind, help, value) in metrics {
+            // Writing to a String cannot fail.
+            let _ = write!(
+                text,
+                "# HELP {name} {help}\n# TYPE {name} {kind}\n{name} {value}\n"
+            );
+        }
+        text
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -337,8 +412,15 @@ impl<S: RecordStore, P: ApplyPosition> Core<S, P> {
 
     // ---- streaming events -------------------------------------------------------------
 
-    /// Handles one delivery of streaming events. Returns when the batch is committed.
+    /// Handles one delivery of streaming events. Returns when the batch is committed. An error
+    /// halts the pipeline (`halted`) until a delivery applies.
     pub(crate) async fn events(&mut self, events: Vec<Event>) -> Result<(), SinkError> {
+        let result = self.apply_events(events).await;
+        self.stats.halted.store(result.is_err(), Ordering::Relaxed);
+        result
+    }
+
+    async fn apply_events(&mut self, events: Vec<Event>) -> Result<(), SinkError> {
         // The position first: a stamp absent from the store after this read is absent for good.
         let position = self.apply_position().await?;
         let cfg = Arc::clone(&self.cfg);
@@ -478,7 +560,9 @@ impl<S: RecordStore, P: ApplyPosition> Core<S, P> {
             Kind::Stamps => {
                 let view = RowView::new(schema, &event.table_row)?;
                 let date = self.date_of(at)?;
-                work.stamps.push(parse_stamp(cfg, &view, at, date)?);
+                let stamp = parse_stamp(cfg, &view, at, date)?;
+                self.stats.note_stamp(&stamp);
+                work.stamps.push(stamp);
             }
             Kind::Outbox => {
                 let view = RowView::new(schema, &event.table_row)?;

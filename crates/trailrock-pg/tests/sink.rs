@@ -625,18 +625,12 @@ async fn db_role_and_client_addr_are_carried() {
     assert_eq!(row.client_addr, addr);
 }
 
-#[tokio::test]
-async fn partial_update_row_fails_the_pipeline() {
-    assert_eq!(
-        Sink::update_row_requirement(),
-        etl::destination::UpdateRowRequirement::RequiresFullRows
-    );
-    let h = Harness::new();
-    let stamp = Stamp::attributed();
-    let partial = Event::Update(UpdateEvent {
+/// An update whose after image leaves a column out (unchanged TOAST).
+fn partial_update(t: &Tables) -> Event {
+    Event::Update(UpdateEvent {
         commit_lsn: lsn(100),
         tx_ordinal: 2,
-        replicated_table_schema: h.t.widget.clone(),
+        replicated_table_schema: t.widget.clone(),
         updated_table_row: UpdatedTableRow::Partial(PartialTableRow::new(
             5,
             TableRow::new(widget_cells(1, "second", "secret", 2)[..4].to_vec()),
@@ -645,14 +639,85 @@ async fn partial_update_row_fails_the_pipeline() {
         old_table_row: Some(OldTableRow::Full(TableRow::new(widget_cells(
             1, "first", "secret", 1,
         )))),
-    });
+    })
+}
+
+/// Whether the rendered Prometheus text has this sample line.
+fn has_sample(sink: &Sink, line: &str) -> bool {
+    sink.stats().render_prometheus().lines().any(|l| l == line)
+}
+
+#[tokio::test]
+async fn partial_update_row_fails_the_pipeline() {
+    assert_eq!(
+        Sink::update_row_requirement(),
+        etl::destination::UpdateRowRequirement::RequiresFullRows
+    );
+    let h = Harness::new();
+    let stamp = Stamp::attributed();
     let error = h
-        .deliver(transaction(&h.t, 100, &stamp, vec![partial]))
+        .deliver(transaction(&h.t, 100, &stamp, vec![partial_update(&h.t)]))
         .await
         .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::DestinationError);
     assert!(h.store.stamps().is_empty());
     assert!(h.store.row_changes().is_empty());
+}
+
+#[tokio::test]
+async fn halted_gauge_follows_the_pipeline() {
+    let h = Harness::new();
+    let stamp = Stamp::attributed();
+    assert!(has_sample(&h.sink, "trailrock_pipeline_halted 0"));
+
+    h.deliver(transaction(&h.t, 100, &stamp, vec![partial_update(&h.t)]))
+        .await
+        .unwrap_err();
+    assert!(has_sample(&h.sink, "trailrock_pipeline_halted 1"));
+
+    h.deliver(transaction(
+        &h.t,
+        200,
+        &stamp,
+        vec![widget_insert(&h.t, 200, 2, 1)],
+    ))
+    .await
+    .unwrap();
+    assert!(has_sample(&h.sink, "trailrock_pipeline_halted 0"));
+}
+
+#[tokio::test]
+async fn stamp_missing_and_foreign_session_are_counted() {
+    let h = Harness::new();
+    let text = h.sink.stats().render_prometheus();
+    assert!(text.contains("# HELP trailrock_stamp_missing_total "));
+    assert!(text.contains("# TYPE trailrock_stamp_missing_total counter\n"));
+    assert!(text.contains("# TYPE trailrock_pipeline_halted gauge\n"));
+    assert!(has_sample(&h.sink, "trailrock_stamp_missing_total 0"));
+    assert!(has_sample(&h.sink, "trailrock_foreign_session_total 0"));
+
+    h.position.set(Lsn(500));
+    h.deliver(vec![
+        begin(100),
+        widget_insert(&h.t, 100, 2, 1),
+        commit(100),
+    ])
+    .await
+    .unwrap();
+    assert!(has_sample(&h.sink, "trailrock_stamp_missing_total 1"));
+
+    let foreign = Stamp::attributed().role("postgres");
+    h.deliver(transaction(
+        &h.t,
+        600,
+        &foreign,
+        vec![widget_insert(&h.t, 600, 2, 2)],
+    ))
+    .await
+    .unwrap();
+    assert!(has_sample(&h.sink, "trailrock_foreign_session_total 1"));
+    assert!(has_sample(&h.sink, "trailrock_stamp_missing_total 1"));
+    assert!(has_sample(&h.sink, "trailrock_pipeline_halted 0"));
 }
 
 #[tokio::test]
