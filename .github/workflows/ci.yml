@@ -28,6 +28,10 @@ jobs:
         run: |
           bun scripts/check-etl-pin.ts
           bun scripts/check-etl-pin.ts --self-test
+      - name: workflow runner labels are permitted
+        run: |
+          bun scripts/check-runner-labels.ts
+          bun test scripts/check-runner-labels.test.ts
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: trailrock-layers without features builds none of tonic, axum or juniper
         run: |
