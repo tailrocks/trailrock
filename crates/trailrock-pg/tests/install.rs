@@ -242,9 +242,10 @@ mod install {
             .await
             .unwrap();
         let error = app.batch_execute("COMMIT").await.unwrap_err();
+        let message = error.as_db_error().map(|e| e.message()).unwrap_or_default();
         assert!(
-            error.to_string().contains("has no operation"),
-            "unexpected error: {error}"
+            message.contains("has no operation"),
+            "unexpected error: {error:?}"
         );
 
         let widgets = column(&admin, "SELECT id::text FROM public.widget").await;

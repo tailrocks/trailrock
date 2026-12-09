@@ -28,7 +28,7 @@ pub enum InstallOutcome {
 
 #[derive(Debug, thiserror::Error)]
 pub enum InstallError {
-    #[error("postgres: {0}")]
+    #[error("capture schema install failed")]
     Postgres(#[from] tokio_postgres::Error),
     #[error(
         "the database has capture schema version {found}, newer than the version {supported} of this build"
