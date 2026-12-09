@@ -45,5 +45,5 @@ kind = "mise-task"
 id = "deny"
 name = "cargo-deny"
 task = "deny"
-tools = ["cargo-deny"]
+tools = ["cargo-deny", "mr-boxington"]
 timeout_minutes = 10
