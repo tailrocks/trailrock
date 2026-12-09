@@ -16,4 +16,7 @@ pub use ctx::StampContext;
 pub use ids::{
     IdError, JobName, OperationId, OperationKind, ServiceName, SessionId, TenantId, UserId,
 };
-pub use model::{Actor, ActorKind, AuditEvent, Delivery, Flag, Operation, Outcome, SystemReason};
+pub use model::{
+    Actor, ActorKind, AuditEvent, BestEffort, Delivery, DeliveryMode, Flag, Operation, Outcome,
+    SystemReason, Transactional,
+};
