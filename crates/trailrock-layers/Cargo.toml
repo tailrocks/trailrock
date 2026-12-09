@@ -14,12 +14,15 @@ workspace = true
 axum = ["dep:axum"]
 # Task propagation: `spawn_in_context` (P2, T3.5).
 tokio = ["dep:tokio"]
+# `HasOperation`, the GraphQL context trait (T3.3).
+juniper = ["dep:juniper"]
 # gRPC server layer and client layer (P1 to P7, T3.1).
 tonic = ["dep:http", "dep:tonic", "dep:tower"]
 
 [dependencies]
 axum = { workspace = true, optional = true }
 http = { workspace = true, optional = true }
+juniper = { workspace = true, optional = true }
 opentelemetry.workspace = true
 tokio = { workspace = true, optional = true }
 tonic = { workspace = true, optional = true }
@@ -27,6 +30,7 @@ tower = { workspace = true, optional = true }
 trailrock-core.workspace = true
 
 [dev-dependencies]
+juniper.workspace = true
 http.workspace = true
 tokio.workspace = true
 tower = { workspace = true, features = ["util"] }

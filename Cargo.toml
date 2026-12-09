@@ -18,6 +18,7 @@ chrono = { version = "0.4", features = ["serde"] }
 deadpool-postgres = "0.15"
 hmac = "0.12"
 http = "1"
+juniper = "0.18"
 opentelemetry = { version = "0.33", default-features = false, features = ["futures"] }
 proptest = "1"
 serde = { version = "1", features = ["derive"] }
