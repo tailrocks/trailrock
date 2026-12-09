@@ -472,6 +472,7 @@ impl<S: RecordStore, P: ApplyPosition> Core<S, P> {
             .conflicts
             .fetch_add(summary.conflicts, Ordering::Relaxed);
         for stamp in local.into_values() {
+            self.stats.note_stamp(&stamp);
             self.cache.insert(stamp.commit_lsn, stamp);
         }
         for at in work.finished {
@@ -561,7 +562,6 @@ impl<S: RecordStore, P: ApplyPosition> Core<S, P> {
                 let view = RowView::new(schema, &event.table_row)?;
                 let date = self.date_of(at)?;
                 let stamp = parse_stamp(cfg, &view, at, date)?;
-                self.stats.note_stamp(&stamp);
                 work.stamps.push(stamp);
             }
             Kind::Outbox => {
