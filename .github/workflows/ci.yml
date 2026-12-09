@@ -22,13 +22,6 @@ jobs:
           persist-credentials: false
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install
-      # TEMP-LOCK: regenerate Cargo.lock once, then remove this step and the next
-      - run: cargo fetch
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
-        if: matrix.os == 'ubuntu-26.04'
-        with:
-          name: cargo-lock
-          path: Cargo.lock
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace

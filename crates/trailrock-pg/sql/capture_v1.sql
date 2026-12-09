@@ -124,8 +124,13 @@ BEGIN
     END IF;
     RETURN NULL;
 END $$;
-CREATE OR REPLACE CONSTRAINT TRIGGER require_operation AFTER INSERT ON trailrock.tx_context
-    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION trailrock.require_operation();
+-- A constraint trigger cannot be replaced, so it is created only when it is missing.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'require_operation' AND tgrelid = 'trailrock.tx_context'::regclass) THEN
+        CREATE CONSTRAINT TRIGGER require_operation AFTER INSERT ON trailrock.tx_context
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION trailrock.require_operation();
+    END IF;
+END $$;
 
 -- TRUNCATE carries no before image, so an audited table refuses it unless the session is a member of trailrock_bypass.
 CREATE OR REPLACE FUNCTION trailrock.reject_truncate() RETURNS trigger LANGUAGE plpgsql AS $$
