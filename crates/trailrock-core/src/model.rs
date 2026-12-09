@@ -145,10 +145,35 @@ pub enum Delivery {
     BestEffort,
 }
 
-/// A semantic audit event.
+/// Type-level form of a [`Delivery`], so that a signature can accept one delivery only.
+pub trait DeliveryMode {
+    /// The runtime value.
+    const DELIVERY: Delivery;
+}
+
+/// [`Delivery::Transactional`] as a type.
+#[derive(Clone, Copy, Debug)]
+pub enum Transactional {}
+
+/// [`Delivery::BestEffort`] as a type.
+#[derive(Clone, Copy, Debug)]
+pub enum BestEffort {}
+
+impl DeliveryMode for Transactional {
+    const DELIVERY: Delivery = Delivery::Transactional;
+}
+
+impl DeliveryMode for BestEffort {
+    const DELIVERY: Delivery = Delivery::BestEffort;
+}
+
+/// A semantic audit event. Its [`Mode`](AuditEvent::Mode) decides where it can be sent: the
+/// outbox of a transaction takes only [`Transactional`] events and the network client only
+/// [`BestEffort`] ones, so the compiler stops an event that must not be lost from taking the
+/// lossy path. The runtime value is `<E::Mode as DeliveryMode>::DELIVERY`.
 pub trait AuditEvent {
     /// The action type.
     const ACTION: &'static str;
     /// How the event is delivered.
-    const DELIVERY: Delivery;
+    type Mode: DeliveryMode;
 }

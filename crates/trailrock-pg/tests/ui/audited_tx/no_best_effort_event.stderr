@@ -1,0 +1,64 @@
+error[E0271]: type mismatch resolving `<Ping as AuditEvent>::Mode == Transactional`
+  --> tests/ui/audited_tx/no_best_effort_event.rs:15:14
+   |
+15 |     tx.event(&Ping, fields).await.unwrap();
+   |        ----- ^^^^^ type mismatch resolving `<Ping as AuditEvent>::Mode == Transactional`
+   |        |
+   |        required by a bound introduced by this call
+   |
+note: expected this to be `trailrock_core::Transactional`
+  --> tests/ui/audited_tx/no_best_effort_event.rs:10:17
+   |
+10 |     type Mode = BestEffort;
+   |                 ^^^^^^^^^^
+note: required by a bound in `AuditedTransaction::<'a>::event`
+  --> src/audited_tx.rs
+   |
+   | impl<'a> AuditedTransaction<'a> {
+...
+   |     pub async fn event<E>(&self, event: &E, fields: &EventFields<'_>) -> Result<(), AuditedTxError>
+   |     where
+   |         E: AuditEvent<Mode = Transactional> + Serialize,
+   |                       ^^^^^^^^^^^^^^^^^^^^ required by this bound in `AuditedTransaction::<'a>::event`
+
+error[E0271]: type mismatch resolving `<Ping as AuditEvent>::Mode == Transactional`
+  --> tests/ui/audited_tx/no_best_effort_event.rs:15:5
+   |
+15 |     tx.event(&Ping, fields).await.unwrap();
+   |     ^^^^^^^^^^^^^^^^^^^^^^^ type mismatch resolving `<Ping as AuditEvent>::Mode == Transactional`
+   |
+note: expected this to be `trailrock_core::Transactional`
+  --> tests/ui/audited_tx/no_best_effort_event.rs:10:17
+   |
+10 |     type Mode = BestEffort;
+   |                 ^^^^^^^^^^
+note: required by a bound in `AuditedTransaction::<'a>::event`
+  --> src/audited_tx.rs
+   |
+   | impl<'a> AuditedTransaction<'a> {
+...
+   |     pub async fn event<E>(&self, event: &E, fields: &EventFields<'_>) -> Result<(), AuditedTxError>
+   |     where
+   |         E: AuditEvent<Mode = Transactional> + Serialize,
+   |                       ^^^^^^^^^^^^^^^^^^^^ required by this bound in `AuditedTransaction::<'a>::event`
+
+error[E0271]: type mismatch resolving `<Ping as AuditEvent>::Mode == Transactional`
+  --> tests/ui/audited_tx/no_best_effort_event.rs:15:29
+   |
+15 |     tx.event(&Ping, fields).await.unwrap();
+   |                             ^^^^^ type mismatch resolving `<Ping as AuditEvent>::Mode == Transactional`
+   |
+note: expected this to be `trailrock_core::Transactional`
+  --> tests/ui/audited_tx/no_best_effort_event.rs:10:17
+   |
+10 |     type Mode = BestEffort;
+   |                 ^^^^^^^^^^
+note: required by a bound in `AuditedTransaction::<'a>::event`
+  --> src/audited_tx.rs
+   |
+   | impl<'a> AuditedTransaction<'a> {
+...
+   |     pub async fn event<E>(&self, event: &E, fields: &EventFields<'_>) -> Result<(), AuditedTxError>
+   |     where
+   |         E: AuditEvent<Mode = Transactional> + Serialize,
+   |                       ^^^^^^^^^^^^^^^^^^^^ required by this bound in `AuditedTransaction::<'a>::event`

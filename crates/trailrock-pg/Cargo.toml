@@ -14,13 +14,22 @@ name = "trailrock-pg"
 path = "src/main.rs"
 doc = false
 
+[features]
+# AuditedTransaction on a deadpool-postgres connection.
+deadpool = ["dep:deadpool-postgres", "dep:serde", "dep:serde_json", "dep:uuid"]
+
 [dependencies]
+deadpool-postgres = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio.workspace = true
 tokio-postgres.workspace = true
 trailrock-core.workspace = true
+uuid = { workspace = true, optional = true }
 
 [dev-dependencies]
+serde.workspace = true
 testcontainers-modules.workspace = true
 trybuild.workspace = true
 uuid.workspace = true
