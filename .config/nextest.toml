@@ -1,3 +1,5 @@
+experimental = ["wrapper-scripts"]
+
 # The trybuild tests build their scratch crate under CARGO_TARGET_DIR. Keep that out of the
 # workspace target, which the CI input audit reads and cannot match to a build of the workspace.
 [scripts.wrapper.trybuild-target]
