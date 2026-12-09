@@ -8,7 +8,7 @@
 use std::{fmt, future::Future, net::IpAddr};
 
 use chrono::{DateTime, Utc};
-use trailrock_core::{ActorKind, Class, Flag};
+use trailrock_core::{ActorKind, Flag, policy::Class};
 use uuid::Uuid;
 
 /// A WAL position (`pg_lsn`).

@@ -16,8 +16,8 @@ use etl::{
     test_utils::destination::{write_events, write_table_rows},
 };
 use trailrock_core::{
-    Class, Flag,
-    policy::{ColumnPolicy, TablePolicy},
+    Flag,
+    policy::{Class, ColumnPolicy, TablePolicy},
 };
 use trailrock_pg::sink::{
     ApplyPosition, EtlCheckpoint, Lsn, ManualPosition, MemoryStore, RecordStore, RowOperation,
