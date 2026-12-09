@@ -5,10 +5,11 @@ required_check = "Required"
 default_branch = "main"
 docs = "post_merge"
 shape = "lint-test"
+external_workflows = [".github/workflows/etl-pin-recheck.yml"]
 workspace_features = ["axum", "tokio", "juniper", "egress", "tonic", "deadpool", "sink"]
 
 [public_sources]
-git = ["https://github.com/supabase/etl", "https://github.com/supabase/rust-postgres"]
+git = ["https://github.com/supabase/etl", "https://github.com/supabase/rust-postgres", "https://github.com/supabase/sqlx"]
 
 [ci]
 skip_push_after_merge_group = true
