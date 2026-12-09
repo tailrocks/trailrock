@@ -721,6 +721,26 @@ async fn stamp_missing_and_foreign_session_are_counted() {
 }
 
 #[tokio::test]
+async fn failed_delivery_does_not_count_its_stamp_flags() {
+    let h = Harness::new();
+    let foreign = Stamp::attributed().role("postgres");
+    h.deliver(transaction(&h.t, 100, &foreign, vec![partial_update(&h.t)]))
+        .await
+        .unwrap_err();
+    assert!(has_sample(&h.sink, "trailrock_foreign_session_total 0"));
+
+    h.deliver(transaction(
+        &h.t,
+        100,
+        &foreign,
+        vec![widget_insert(&h.t, 100, 2, 1)],
+    ))
+    .await
+    .unwrap();
+    assert!(has_sample(&h.sink, "trailrock_foreign_session_total 1"));
+}
+
+#[tokio::test]
 async fn delete_without_a_full_before_image_fails_the_pipeline() {
     let h = Harness::new();
     let stamp = Stamp::attributed();
