@@ -3,99 +3,15 @@
 //! Without Docker a test prints a note and passes, unless `TRAILROCK_REQUIRE_DOCKER=1`
 //! (CI sets it on the x86-64 leg), where a missing container is a failure.
 
-mod install {
-    use std::time::Duration;
+mod common;
 
-    use testcontainers_modules::postgres::Postgres;
-    use testcontainers_modules::testcontainers::runners::AsyncRunner;
-    use testcontainers_modules::testcontainers::{ContainerAsync, ImageExt};
+mod install {
+    use tokio_postgres::Client;
     use tokio_postgres::error::SqlState;
-    use tokio_postgres::{Client, NoTls};
     use trailrock_pg::{CAPTURE_DDL, InstallOutcome, SCHEMA_VERSION, capture_sql, install};
     use uuid::Uuid;
 
-    const IMAGE_TAG: &str = "19";
-    const APP_ROLE: &str = "demo_app";
-
-    struct Db {
-        _container: ContainerAsync<Postgres>,
-        host: String,
-        port: u16,
-    }
-
-    /// `None` when there is no Docker and CI does not insist on it.
-    async fn start() -> Option<Db> {
-        let started = Postgres::default().with_tag(IMAGE_TAG).start().await;
-        let container = match started {
-            Ok(container) => container,
-            Err(error) if std::env::var("TRAILROCK_REQUIRE_DOCKER").as_deref() != Ok("1") => {
-                eprintln!("skipped: cannot start postgres:{IMAGE_TAG}: {error}");
-                return None;
-            }
-            Err(error) => panic!("cannot start postgres:{IMAGE_TAG}: {error}"),
-        };
-        let host = container.get_host().await.unwrap().to_string();
-        let port = container.get_host_port_ipv4(5432).await.unwrap();
-        Some(Db {
-            _container: container,
-            host,
-            port,
-        })
-    }
-
-    /// The image opens its TCP port a moment after the first "ready" line, so retry.
-    async fn connect(db: &Db, user: &str, password: &str) -> Client {
-        let mut config = tokio_postgres::Config::new();
-        config
-            .host(&db.host)
-            .port(db.port)
-            .user(user)
-            .password(password)
-            .dbname("postgres");
-        let mut attempts = 0;
-        loop {
-            match config.connect(NoTls).await {
-                Ok((client, connection)) => {
-                    tokio::spawn(async move {
-                        let _ = connection.await;
-                    });
-                    return client;
-                }
-                Err(error) if attempts >= 50 => panic!("cannot connect as {user}: {error}"),
-                Err(_) => {
-                    attempts += 1;
-                    tokio::time::sleep(Duration::from_millis(200)).await;
-                }
-            }
-        }
-    }
-
-    /// A database with the schema installed, an admin session (superuser) and the app role.
-    async fn installed() -> Option<(Db, Client)> {
-        let db = start().await?;
-        let admin = connect(&db, "postgres", "postgres").await;
-        admin
-            .batch_execute(&format!(
-                "CREATE ROLE {APP_ROLE} LOGIN PASSWORD '{APP_ROLE}'"
-            ))
-            .await
-            .unwrap();
-        assert_eq!(
-            install(&admin, APP_ROLE).await.unwrap(),
-            InstallOutcome::Installed
-        );
-        Some((db, admin))
-    }
-
-    async fn column(admin: &Client, sql: &str) -> Vec<String> {
-        admin
-            .query(sql, &[])
-            .await
-            .unwrap()
-            .iter()
-            .map(|row| row.get(0))
-            .collect()
-    }
+    use crate::common::{APP_ROLE, column, connect, installed};
 
     /// Oids and version rows of everything in schema `trailrock`: a re-created object changes them.
     const SNAPSHOT: &str = "

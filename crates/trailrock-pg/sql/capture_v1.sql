@@ -71,6 +71,15 @@ CREATE TABLE IF NOT EXISTS trailrock.audited_column (
     CONSTRAINT audited_column_table_fkey FOREIGN KEY (schema_name, table_name) REFERENCES trailrock.audited_table
 );
 
+-- One publication per database: an etl pipeline names exactly one. It carries the stamps and the outbox from the start;
+-- the registration of each audited table adds that table (trailrock_pg::AuditedTable::registration_sql).
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'trailrock_pub') THEN
+        CREATE PUBLICATION trailrock_pub FOR TABLE trailrock.tx_context, trailrock.event_outbox;
+    END IF;
+END $$;
+COMMENT ON PUBLICATION trailrock_pub IS 'The one logical-replication publication of the audit kit: the stamps, the outbox and every audited table. The sink names it. Tables join it through the registration SQL of audited_table!.';
+
 -- The version of this file. The installer skips a database whose newest row equals its SCHEMA_VERSION.
 CREATE TABLE IF NOT EXISTS trailrock.schema_version (
     version      integer     NOT NULL,
