@@ -2700,6 +2700,7 @@ dependencies = [
 name = "trailrock-layers"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "http",
  "opentelemetry",
  "tokio",
