@@ -1,0 +1,7 @@
+# The trybuild tests share one target/tests/trybuild directory, so they must not run together.
+[test-groups.trybuild]
+max-threads = 1
+
+[[profile.default.overrides]]
+filter = 'test(/_does_not_compile$|_is_a_compile_error_/)'
+test-group = "trybuild"
