@@ -12,12 +12,19 @@ workspace = true
 [features]
 # Task propagation: `spawn_in_context` (P2, T3.5).
 tokio = ["dep:tokio"]
+# gRPC server layer and client layer (P1 to P7, T3.1).
+tonic = ["dep:http", "dep:tonic", "dep:tower"]
 
 [dependencies]
+http = { workspace = true, optional = true }
 opentelemetry.workspace = true
 tokio = { workspace = true, optional = true }
+tonic = { workspace = true, optional = true }
+tower = { workspace = true, optional = true }
 trailrock-core.workspace = true
 
 [dev-dependencies]
+http.workspace = true
 tokio.workspace = true
+tower = { workspace = true, features = ["util"] }
 uuid.workspace = true
