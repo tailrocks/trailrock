@@ -6,6 +6,7 @@ pub mod baggage;
 pub mod ctx;
 pub mod ids;
 pub mod model;
+pub mod policy;
 
 pub use baggage::{
     ActorHint, BAGGAGE_ACTOR_HINT, BAGGAGE_OPERATION_ID, BAGGAGE_PARENT_OPERATION_ID, BaggageError,
