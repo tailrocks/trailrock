@@ -20,11 +20,11 @@ root = "."
 name = "Require Docker for the Postgres tests"
 run = 'echo "TRAILROCK_REQUIRE_DOCKER=1" >> "$GITHUB_ENV"'
 
-# The trybuild tests rebuild ring in a restored build tree, where a replayed build-script output is read-only.
+# mbx corrupts the trybuild build tree (rustc: output file of ring is not writeable).
 [[test_setup]]
 root = "."
-name = "Run build scripts for real"
-run = 'echo "MBX_BUILD_SCRIPT_EXECUTION=false" >> "$GITHUB_ENV"'
+name = "Bypass mbx for the trybuild tests"
+run = 'echo "MBX_DISABLE=1" >> "$GITHUB_ENV"'
 
 [[lint]]
 kind = "jactionlint"
