@@ -18,8 +18,8 @@ use opentelemetry::{
 };
 use tower::{Layer, Service};
 use trailrock_core::{
-    Actor, Flag, Listener, OperationBaggage, OperationId, PeerInfo, TrustPolicy, parse_baggage,
-    strip_ca_baggage,
+    Actor, Flag, Listener, MAX_BAGGAGE_LEN, OperationBaggage, OperationId, PeerInfo,
+    TRACE_CARRIER_HEADERS, TrustPolicy, has_ca_baggage, parse_baggage, strip_ca_baggage,
 };
 
 use crate::operation::{OperationContext, actor_hint, current_operation, with_operation};
@@ -38,36 +38,42 @@ struct Config {
 }
 
 impl Config {
-    /// P3 to P5: continues the operation of a trusted peer, else mints one.
-    fn resolve(&self, headers: &HeaderMap) -> OperationContext {
+    /// P3 to P5: continues the operation of a trusted peer, else mints one. Removes the
+    /// service key from `headers` once the trust decision is made. From an untrusted peer it
+    /// also removes every trace carrier, so the handler cannot read or forward them.
+    fn resolve(&self, headers: &mut HeaderMap) -> OperationContext {
         let actor = (self.actor)(headers);
-        let peer = PeerInfo {
-            listener: self.listener,
-            service_key: headers
-                .get(SERVICE_KEY_HEADER)
-                .and_then(|value| value.to_str().ok()),
-        };
-        let trusted = self.trust.trusts(&peer);
-
-        let carried = match baggage_header(headers) {
-            Some(header) => parse_baggage(&header),
-            None => Ok(OperationBaggage::default()),
-        };
-        let sent_ca = !matches!(&carried, Ok(b) if *b == OperationBaggage::default());
+        let trusted = self.trusts(headers);
+        headers.remove(SERVICE_KEY_HEADER);
 
         let mut flags = Vec::new();
+        let mut carried = None;
+        if baggage_len(headers) > MAX_BAGGAGE_LEN {
+            // Treated as absent, whoever sent it, and never parsed.
+            headers.remove(BAGGAGE_HEADER);
+            flags.push(Flag::UntrustedContext);
+        } else if trusted {
+            carried = baggage_header(headers).and_then(|header| parse_baggage(&header).ok());
+        } else if headers
+            .get_all(BAGGAGE_HEADER)
+            .iter()
+            .any(|line| has_ca_baggage(&String::from_utf8_lossy(line.as_bytes())))
+        {
+            flags.push(Flag::UntrustedContext);
+        }
+        if !trusted {
+            for name in TRACE_CARRIER_HEADERS {
+                headers.remove(name);
+            }
+        }
+
         let (id, parent, hint) = match carried {
-            Ok(OperationBaggage {
+            Some(OperationBaggage {
                 operation_id: Some(id),
                 parent_operation_id,
                 actor_hint: hint,
-            }) if trusted => (id, parent_operation_id, hint),
-            _ => {
-                if sent_ca && !trusted {
-                    flags.push(Flag::UntrustedContext);
-                }
-                (OperationId::new(), None, None)
-            }
+            }) => (id, parent_operation_id, hint),
+            _ => (OperationId::new(), None, None),
         };
         if let (Some(hint), Some(actor)) = (&hint, &actor)
             && actor_hint(actor).as_ref() != Some(hint)
@@ -81,6 +87,30 @@ impl Config {
             flags,
         }
     }
+
+    /// P3. More than one `x-ca-service-key` value, or a value that is not text, is untrusted.
+    fn trusts(&self, headers: &HeaderMap) -> bool {
+        let mut values = headers.get_all(SERVICE_KEY_HEADER).iter();
+        let service_key = match (values.next(), values.next()) {
+            (Some(value), None) => value.to_str().ok(),
+            _ => None,
+        };
+        self.trust.trusts(&PeerInfo {
+            listener: self.listener,
+            service_key,
+        })
+    }
+}
+
+/// The size of all `baggage` header values as [`baggage_header`] joins them.
+fn baggage_len(headers: &HeaderMap) -> usize {
+    let (bytes, lines) = headers
+        .get_all(BAGGAGE_HEADER)
+        .iter()
+        .fold((0usize, 0usize), |(bytes, lines), value| {
+            (bytes.saturating_add(value.len()), lines + 1)
+        });
+    bytes.saturating_add(lines.saturating_sub(1))
 }
 
 /// All `baggage` header values as one list. A value that is not UTF-8 is decoded lossily,
@@ -100,9 +130,13 @@ pub fn request_operation<T>(request: &tonic::Request<T>) -> Option<&OperationCon
 }
 
 /// Server layer. It continues the operation in the `baggage` header only when the
-/// [`TrustPolicy`] trusts the peer (P3). Otherwise it discards the baggage, mints an operation
-/// and flags an untrusted one with `untrusted_context`. It mints one when there is no
-/// baggage (P4). The actor is the one of the verified token; a different `ca.actor_hint`
+/// [`TrustPolicy`] trusts the peer (P3). Otherwise it mints an operation, flags it
+/// `untrusted_context` when the peer sent `ca.*` baggage, and removes the `baggage`,
+/// `traceparent`, `tracestate` and other [`TRACE_CARRIER_HEADERS`] from the request before the
+/// handler runs. It checks trust before it parses. Baggage over [`MAX_BAGGAGE_LEN`] is never
+/// parsed: it counts as absent and flags `untrusted_context`. More than one
+/// `x-ca-service-key` value is untrusted, and the key never reaches the handler. It mints
+/// an operation when there is no baggage (P4). The actor is the one of the verified token; a different `ca.actor_hint`
 /// is flagged `actor_mismatch` (P5).
 #[derive(Clone)]
 pub struct OperationLayer {
@@ -157,7 +191,7 @@ where
     }
 
     fn call(&mut self, mut request: Request<B>) -> Self::Future {
-        let operation = self.config.resolve(request.headers());
+        let operation = self.config.resolve(request.headers_mut());
         request.extensions_mut().insert(operation.clone());
         let cx = with_operation(&Context::current(), operation);
         self.inner.call(request).with_context(cx)
@@ -167,6 +201,10 @@ where
 /// Client layer. It sets the `baggage` header of an outbound call from the current operation
 /// (P2). It replaces any `ca.*` member already in the header, so a handler cannot forward a
 /// forged one. A call outside an operation is left as it is.
+///
+/// For platform-internal channels only: it sends the operation id and the actor hint to the
+/// peer. A call that leaves the platform (a model provider, any third party) must not use
+/// it, and passes through [`EgressLayer`](crate::EgressLayer), which strips every `ca.*` member.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ClientOperationLayer;
 
@@ -205,13 +243,26 @@ where
 }
 
 fn inject(headers: &mut HeaderMap, operation: &OperationContext) {
-    let mut members: Vec<String> = headers
-        .get_all(BAGGAGE_HEADER)
-        .iter()
-        .filter_map(|value| strip_ca_baggage(&String::from_utf8_lossy(value.as_bytes())))
-        .collect();
-    members.push(operation.to_baggage());
-    if let Ok(value) = HeaderValue::from_str(&members.join(",")) {
+    // Oversize baggage is not forwarded: only the operation travels on.
+    let mut members: Vec<String> = if baggage_len(headers) > MAX_BAGGAGE_LEN {
+        Vec::new()
+    } else {
+        headers
+            .get_all(BAGGAGE_HEADER)
+            .iter()
+            .filter_map(|value| strip_ca_baggage(&String::from_utf8_lossy(value.as_bytes())))
+            .collect()
+    };
+    let own = operation.to_baggage();
+    members.push(own.clone());
+    // Whatever is already there goes first, so a value that cannot be set never leaves a
+    // forged `ca.*` member behind.
+    headers.remove(BAGGAGE_HEADER);
+    let value = HeaderValue::from_str(&members.join(","))
+        .ok()
+        .filter(|value| value.len() <= MAX_BAGGAGE_LEN)
+        .or_else(|| HeaderValue::from_str(&own).ok());
+    if let Some(value) = value {
         headers.insert(BAGGAGE_HEADER, value);
     }
 }
@@ -222,18 +273,14 @@ mod tests {
 
     use http::{Response, header::HeaderName};
     use tower::{ServiceExt, service_fn};
-    use trailrock_core::{SessionId, UserId};
+    use trailrock_core::{SessionId, SharedKeyPolicy, UserId};
 
     use super::*;
 
     const KEY: &str = "internal-key";
 
-    struct KeyPolicy;
-
-    impl TrustPolicy for KeyPolicy {
-        fn trusts(&self, peer: &PeerInfo<'_>) -> bool {
-            peer.listener == Listener::Internal && peer.service_key == Some(KEY)
-        }
+    fn key_policy() -> SharedKeyPolicy {
+        SharedKeyPolicy::new().with_key(Listener::Internal, KEY)
     }
 
     fn user(id: UserId) -> Actor {
@@ -248,15 +295,20 @@ mod tests {
     }
 
     /// Calls a handler behind the server layer and returns the operation the handler saw in
-    /// its `Context`, which must equal the one in the request extensions.
-    async fn serve(headers: &[(&str, String)], token_actor: Option<Actor>) -> OperationContext {
-        let layer = OperationLayer::new(Listener::Internal, KeyPolicy, move |_: &HeaderMap| {
+    /// its `Context`, which must equal the one in the request extensions, and the headers it
+    /// saw.
+    async fn serve_headers(
+        headers: &[(&str, String)],
+        token_actor: Option<Actor>,
+    ) -> (OperationContext, HeaderMap) {
+        let layer = OperationLayer::new(Listener::Internal, key_policy(), move |_: &HeaderMap| {
             token_actor.clone()
         });
         let handler = service_fn(|request: Request<()>| async move {
+            let headers = request.headers().clone();
             let request = tonic::Request::from_http(request);
             let from_request = request_operation(&request).cloned();
-            Ok::<_, Infallible>(Response::new((current_operation(), from_request)))
+            Ok::<_, Infallible>(Response::new((current_operation(), from_request, headers)))
         });
         let mut request = Request::new(());
         for (name, value) in headers {
@@ -265,14 +317,21 @@ mod tests {
                 HeaderValue::from_str(value).unwrap(),
             );
         }
-        let (seen, from_request) = layer
+        let (seen, from_request, seen_headers) = layer
             .layer(handler)
             .oneshot(request)
             .await
             .unwrap()
             .into_body();
         assert_eq!(seen, from_request);
-        seen.expect("the handler runs inside an operation")
+        (
+            seen.expect("the handler runs inside an operation"),
+            seen_headers,
+        )
+    }
+
+    async fn serve(headers: &[(&str, String)], token_actor: Option<Actor>) -> OperationContext {
+        serve_headers(headers, token_actor).await.0
     }
 
     /// Headers of a call that carries the service key of a trusted peer.
@@ -387,5 +446,115 @@ mod tests {
         let op = serve(&headers, None).await;
         assert!(op.flags.is_empty());
         assert_eq!(op.actor, None);
+    }
+
+    const TRACEPARENT: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+
+    #[tokio::test]
+    async fn untrusted_peer_headers_do_not_reach_the_handler() {
+        let baggage = format!("{},tenant=acme", OperationContext::mint().to_baggage());
+        let mut carriers = vec![
+            (BAGGAGE_HEADER, baggage),
+            ("traceparent", TRACEPARENT.to_owned()),
+            ("tracestate", "vendor=1".to_owned()),
+            ("x-b3-traceid", "463ac35c9f6413ad".to_owned()),
+            ("baggage", "second=line".to_owned()),
+            ("x-other", "kept".to_owned()),
+        ];
+        for peer in [vec![], vec![(SERVICE_KEY_HEADER, "wrong".to_owned())]] {
+            let headers: Vec<_> = peer.into_iter().chain(carriers.clone()).collect();
+            let (op, seen) = serve_headers(&headers, None).await;
+            assert_eq!(op.flags, [Flag::UntrustedContext]);
+            for name in TRACE_CARRIER_HEADERS {
+                assert!(!seen.contains_key(name), "{name}");
+            }
+            assert!(!seen.contains_key(SERVICE_KEY_HEADER));
+            assert_eq!(seen.get("x-other").unwrap(), "kept");
+        }
+
+        // A trusted peer keeps its trace headers, and the key is removed after the decision.
+        carriers.push((SERVICE_KEY_HEADER, KEY.to_owned()));
+        let (op, seen) = serve_headers(&carriers, None).await;
+        assert!(op.flags.is_empty());
+        assert!(seen.contains_key("traceparent") && seen.contains_key("baggage"));
+        assert!(!seen.contains_key(SERVICE_KEY_HEADER));
+    }
+
+    #[tokio::test]
+    async fn repeated_service_key_is_untrusted() {
+        let caller = OperationContext::mint();
+        let baggage = (BAGGAGE_HEADER, caller.to_baggage());
+        // Two copies of a valid key: no trust, and neither copy reaches the handler.
+        let headers = [
+            (SERVICE_KEY_HEADER, KEY.to_owned()),
+            (SERVICE_KEY_HEADER, KEY.to_owned()),
+            baggage.clone(),
+        ];
+        let (op, seen) = serve_headers(&headers, None).await;
+        assert_ne!(op.id, caller.id);
+        assert_eq!(op.flags, [Flag::UntrustedContext]);
+        assert!(!seen.contains_key(SERVICE_KEY_HEADER) && !seen.contains_key(BAGGAGE_HEADER));
+        // A valid key and a wrong one.
+        let headers = [
+            (SERVICE_KEY_HEADER, "wrong".to_owned()),
+            (SERVICE_KEY_HEADER, KEY.to_owned()),
+            baggage.clone(),
+        ];
+        assert_eq!(serve(&headers, None).await.flags, [Flag::UntrustedContext]);
+        // One copy still works.
+        let op = serve(&[(SERVICE_KEY_HEADER, KEY.to_owned()), baggage], None).await;
+        assert_eq!(op.id, caller.id);
+    }
+
+    #[tokio::test]
+    async fn oversize_baggage_is_absent_and_flagged() {
+        let caller = OperationContext::mint();
+        let own = caller.to_baggage();
+        let filler = |len: usize| format!("pad={}", "a".repeat(len - 4));
+        let at_limit = format!("{own},{}", filler(MAX_BAGGAGE_LEN - own.len() - 1));
+        assert_eq!(at_limit.len(), MAX_BAGGAGE_LEN);
+        let op = serve(&trusted(Some(at_limit.clone())), None).await;
+        assert_eq!(op.id, caller.id);
+
+        // One byte over, in one line and in two lines, from a trusted and an untrusted peer.
+        let over = format!("{at_limit}a");
+        let (head, tail) = at_limit.split_at(MAX_BAGGAGE_LEN / 2);
+        for headers in [
+            trusted(Some(over.clone())),
+            vec![(BAGGAGE_HEADER, over.clone())],
+            vec![
+                (SERVICE_KEY_HEADER, KEY.to_owned()),
+                (BAGGAGE_HEADER, head.to_owned()),
+                (BAGGAGE_HEADER, format!("{tail}ab")),
+            ],
+        ] {
+            let (op, seen) = serve_headers(&headers, None).await;
+            assert_ne!(op.id, caller.id);
+            assert_eq!(op.parent, None);
+            assert_eq!(op.flags, [Flag::UntrustedContext]);
+            assert!(!seen.contains_key(BAGGAGE_HEADER));
+        }
+    }
+
+    #[tokio::test]
+    async fn client_layer_does_not_forward_oversize_baggage() {
+        let op = OperationContext::mint();
+        let client = ClientOperationLayer.layer(service_fn(|request: Request<()>| async move {
+            Ok::<_, Infallible>(Response::new(request.into_parts().0.headers))
+        }));
+        let mut request = Request::new(());
+        let forged = format!(
+            "ca.operation_id={},pad={}",
+            OperationId::new(),
+            "a".repeat(MAX_BAGGAGE_LEN)
+        );
+        request
+            .headers_mut()
+            .insert(BAGGAGE_HEADER, HeaderValue::from_str(&forged).unwrap());
+        let sent = async { client.oneshot(request).await.unwrap().into_body() }
+            .with_context(with_operation(&Context::new(), op.clone()))
+            .await;
+        assert_eq!(sent.get_all(BAGGAGE_HEADER).iter().count(), 1);
+        assert_eq!(sent.get(BAGGAGE_HEADER).unwrap(), op.to_baggage().as_str());
     }
 }

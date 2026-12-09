@@ -10,7 +10,8 @@ pub mod policy;
 
 pub use baggage::{
     ActorHint, BAGGAGE_ACTOR_HINT, BAGGAGE_OPERATION_ID, BAGGAGE_PARENT_OPERATION_ID, BaggageError,
-    Listener, OperationBaggage, PeerInfo, TrustPolicy, parse_baggage, strip_ca_baggage,
+    Listener, MAX_BAGGAGE_LEN, OperationBaggage, PeerInfo, SharedKeyPolicy, TRACE_CARRIER_HEADERS,
+    TrustPolicy, has_ca_baggage, parse_baggage, strip_ca_baggage,
 };
 pub use ctx::StampContext;
 pub use ids::{

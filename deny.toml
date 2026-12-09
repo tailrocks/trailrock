@@ -1,0 +1,39 @@
+# cargo-deny policy, checked by the `deny` job in .github/workflows/ci.yml.
+
+[graph]
+all-features = true
+
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is reported unmaintained. It is the timestamp type of the audit model and the Postgres driver binds it; there is no vulnerability, and a replacement would change the stored column types." },
+]
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.9
+# webpki-roots is the Mozilla CA bundle: data, not code, under a permissive data licence.
+exceptions = [{ allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" }]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# The ETL sink test (trailrock-pg dev-dependency) pins supabase forks by commit.
+allow-git = [
+    "https://github.com/supabase/etl",
+    "https://github.com/supabase/rust-postgres",
+    "https://github.com/supabase/sqlx",
+]
