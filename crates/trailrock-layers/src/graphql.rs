@@ -3,7 +3,7 @@
 use crate::operation::OperationContext;
 
 /// Implemented by the `juniper` context type of a service. The service builds the context per
-/// request from the operation that the edge layer minted ([`crate::edge::Operation`], feature
+/// request from the operation that the edge layer minted (`edge::Operation`, feature
 /// `axum`) and the resolvers read it, for example to stamp a transaction or to start a child
 /// operation with [`OperationContext::child`].
 pub trait HasOperation: juniper::Context {
