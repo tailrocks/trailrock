@@ -8,3 +8,16 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# Task propagation: `spawn_in_context` (P2, T3.5).
+tokio = ["dep:tokio"]
+
+[dependencies]
+opentelemetry.workspace = true
+tokio = { workspace = true, optional = true }
+trailrock-core.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+uuid.workspace = true

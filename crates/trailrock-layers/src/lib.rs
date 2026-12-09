@@ -1,1 +1,14 @@
 #![forbid(unsafe_code)]
+//! Propagation layers of trailrock: the operation in the OpenTelemetry `Context` (P2) and
+//! the transport adapters that carry it. OpenTelemetry is the propagation library only:
+//! there is no SDK and no exporter.
+
+pub mod operation;
+#[cfg(feature = "tokio")]
+pub mod task;
+
+pub use operation::{
+    OperationContext, actor_hint, current_operation, operation_in, with_operation,
+};
+#[cfg(feature = "tokio")]
+pub use task::spawn_in_context;
