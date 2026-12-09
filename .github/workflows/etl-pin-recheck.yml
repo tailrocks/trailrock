@@ -1,0 +1,51 @@
+name: etl-pin-recheck
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: etl-pin-recheck
+  cancel-in-progress: true
+
+jobs:
+  recheck:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - name: Pinned rev is not behind the latest supabase/etl release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pinned=$(bun scripts/check-etl-pin.ts --print-rev)
+          if ! out=$(gh api repos/supabase/etl/releases/latest --jq .tag_name 2>&1); then
+            # 404 is the documented answer for a repository without a published release
+            # (supabase/etl has none as of the pin); any other failure must fail the run.
+            case "$out" in
+              *"HTTP 404"*)
+                echo "supabase/etl has no published release: nothing to compare" | tee -a "$GITHUB_STEP_SUMMARY"
+                exit 0 ;;
+              *) echo "::error::release lookup failed: $out"; exit 1 ;;
+            esac
+          fi
+          tag=$out
+          # compare resolves a tag (annotated or not) to its commit.
+          read -r status ahead < <(gh api "repos/supabase/etl/compare/${pinned}...${tag}" --jq '[.status, .ahead_by] | @tsv')
+          {
+            echo "### supabase/etl pin"
+            echo "- pinned rev: \`${pinned}\`"
+            echo "- latest release tag: \`${tag}\` (${ahead} commit(s) not in the pin, compare status \`${status}\`)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ahead" != "0" ]; then
+            echo "::error::pinned supabase/etl rev ${pinned} is behind release ${tag}: re-check and bump per docs/etl-pin.md"
+            exit 1
+          fi
+          echo "- result: pin contains the release tag's commit" >> "$GITHUB_STEP_SUMMARY"
