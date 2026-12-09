@@ -180,10 +180,7 @@ impl RecordStore for MemoryStore {
             insert_once(&mut state.rows, RowId::of(&row), row, &mut conflicts);
         }
         for row in batch.parked {
-            let key = row.key();
-            if !state.parked.contains_key(&key) {
-                state.parked.insert(key, row);
-            }
+            state.parked.entry(row.key()).or_insert(row);
         }
         for key in &batch.resolved {
             state.parked.remove(key);

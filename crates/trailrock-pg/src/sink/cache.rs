@@ -19,6 +19,7 @@ impl<K: Copy + Eq + Hash, V> Lru<K, V> {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.entries.len()
     }
