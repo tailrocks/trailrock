@@ -25,7 +25,7 @@ env = { MBX_CARGO_SHIM_MODE = "1" }
 
 [tasks.etl-pin]
 description = "The supabase git dependencies are pinned by commit"
-run = ["bun scripts/check-etl-pin.ts", "bun scripts/check-etl-pin.ts --self-test"]
+run = ["bun scripts/check-etl-pin.ts", "bun scripts/check-etl-pin.ts --self-test", "bun test scripts/check-etl-pin.test.ts"]
 
 [tasks.runner-labels]
 description = "Workflow runner labels are permitted"
