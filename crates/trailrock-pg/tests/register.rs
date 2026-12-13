@@ -36,7 +36,11 @@ mod register {
     fn table_without_tenant_id_or_class_does_not_compile() {
         let cases = trybuild::TestCases::new();
         cases.pass("tests/ui/register/declared.rs");
-        cases.compile_fail("tests/ui/register/no_*.rs");
+        cases.compile_fail("tests/ui/register/no_class.rs");
+        #[cfg(target_os = "macos")]
+        cases.compile_fail("tests/ui/register/no_tenant_id_macos.rs");
+        #[cfg(not(target_os = "macos"))]
+        cases.compile_fail("tests/ui/register/no_tenant_id.rs");
     }
 
     async fn create_widget(admin: &Client) {
