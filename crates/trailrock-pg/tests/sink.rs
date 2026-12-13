@@ -419,6 +419,54 @@ async fn row_with_no_stamp_is_parked_and_not_flagged_while_apply_is_behind() {
 }
 
 #[tokio::test]
+async fn sync_delivery_is_acknowledged_while_its_stamp_is_missing() {
+    let h = Harness::new();
+    // Apply worker position has not reached LSN 100 yet (behind / None).
+    assert_eq!(h.position.confirmed().await.unwrap(), None);
+
+    let status = tokio::time::timeout(
+        Duration::from_secs(2),
+        write_events(
+            &h.sink,
+            WriteEventsDurability::MayDefer,
+            vec![begin(100), widget_insert(&h.t, 100, 2, 1), commit(100)],
+        ),
+    )
+    .await
+    .expect("sync delivery must not wait for missing stamp")
+    .unwrap();
+    assert_eq!(status, DestinationWriteStatus::Durable);
+
+    assert!(h.store.row_changes().is_empty());
+    let parked = h.store.parked();
+    assert_eq!(parked.len(), 1);
+    assert!(!parked[0].flags.contains(&Flag::StampMissing));
+    assert!(parked[0].flags.is_empty());
+    assert_eq!(
+        h.sink
+            .stats()
+            .stamp_missing
+            .load(std::sync::atomic::Ordering::Relaxed),
+        0
+    );
+
+    // Later, the apply worker delivers the stamp and the parked row resolves cleanly.
+    let stamp = Stamp::attributed();
+    write_events(
+        &h.sink,
+        WriteEventsDurability::MayDefer,
+        vec![begin(100), stamp.event(&h.t, 100), commit(100)],
+    )
+    .await
+    .unwrap();
+    assert!(h.store.parked().is_empty());
+    let rows = h.store.row_changes();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].operation_id, stamp.operation);
+    assert!(rows[0].flags.is_empty());
+}
+
+#[tokio::test]
 async fn parked_row_gets_stamp_missing_only_after_apply_position_passes() {
     let h = Harness::new();
     h.position.set(Lsn(50));
@@ -526,6 +574,52 @@ async fn sink_restart_empties_cache_and_rows_still_join() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].operation_id, stamp.operation);
     assert!(h.store.parked().is_empty());
+}
+
+#[tokio::test]
+async fn restart_resumes_from_position() {
+    let mut h = Harness::new();
+    let first_stamp = Stamp::attributed();
+    let first_tx = transaction(
+        &h.t,
+        100,
+        &first_stamp,
+        vec![widget_insert(&h.t, 100, 2, 1)],
+    );
+
+    h.position.set(Lsn(100));
+    h.deliver(first_tx.clone()).await.unwrap();
+    assert_eq!(h.store.position(&source_id()), Some(Lsn(100)));
+    assert_eq!(h.store.stamps().len(), 1);
+    assert_eq!(h.store.row_changes().len(), 1);
+
+    h.restart().await;
+    assert_eq!(h.store.position(&source_id()), Some(Lsn(100)));
+
+    // Replaying the already-committed LSN 100 after restart adds no duplicates or conflicts.
+    h.deliver(first_tx).await.unwrap();
+    assert_eq!(h.store.position(&source_id()), Some(Lsn(100)));
+    assert_eq!(h.store.stamps().len(), 1);
+    assert_eq!(h.store.row_changes().len(), 1);
+    assert_eq!(h.store.conflicts(), 0);
+
+    let second_stamp = Stamp::attributed();
+    h.position.set(Lsn(200));
+    h.deliver(transaction(
+        &h.t,
+        200,
+        &second_stamp,
+        vec![widget_insert(&h.t, 200, 2, 2)],
+    ))
+    .await
+    .unwrap();
+    assert_eq!(h.store.position(&source_id()), Some(Lsn(200)));
+    assert_eq!(h.store.stamps().len(), 2);
+    let rows = h.store.row_changes();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].commit_lsn, Lsn(200));
+    assert_eq!(rows[1].operation_id, second_stamp.operation);
+    assert_eq!(h.store.conflicts(), 0);
 }
 
 #[tokio::test]
@@ -926,8 +1020,8 @@ async fn copy_rows_are_snapshot_and_catch_up_rows_are_not() {
 }
 
 #[tokio::test]
-async fn copy_restart_does_not_duplicate_rows_and_keeps_commit_date() {
-    let h = Harness::new();
+async fn copy_restart_does_not_duplicate_rows() {
+    let mut h = Harness::new();
     let rows = || vec![TableRow::new(widget_cells(1, "copied", "secret", 1))];
     write_table_rows(&h.sink, &h.t.widget, rows())
         .await
@@ -935,13 +1029,43 @@ async fn copy_restart_does_not_duplicate_rows_and_keeps_commit_date() {
     let first = h.store.row_changes();
     assert_eq!(first.len(), 1);
 
-    // etl abandons the copy, drops the table and copies again, later.
+    // etl abandons the copy, restarts and copies again, later.
     tokio::time::sleep(Duration::from_millis(5)).await;
+    h.restart().await;
     write_table_rows(&h.sink, &h.t.widget, rows())
         .await
         .unwrap();
     assert_eq!(h.store.row_changes(), first);
     assert_eq!(h.store.conflicts(), 0);
+}
+
+#[tokio::test]
+async fn copy_restart_keeps_commit_date() {
+    let mut h = Harness::new();
+    write_table_rows(
+        &h.sink,
+        &h.t.widget,
+        vec![TableRow::new(widget_cells(1, "copied", "secret", 1))],
+    )
+    .await
+    .unwrap();
+    let first = h.store.row_changes();
+    assert_eq!(first.len(), 1);
+
+    // etl abandons the copy, restarts and copies again, later.
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    h.restart().await;
+    write_table_rows(
+        &h.sink,
+        &h.t.widget,
+        vec![TableRow::new(widget_cells(2, "copied-later", "secret", 1))],
+    )
+    .await
+    .unwrap();
+    let rows = h.store.row_changes();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].commit_date, first[0].commit_date);
+    assert_eq!(rows[1].commit_date, first[0].commit_date);
     let copy = h
         .store
         .begin_table_copy(&source_id(), "public", "widget", Utc::now())
