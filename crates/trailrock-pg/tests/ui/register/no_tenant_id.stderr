@@ -12,7 +12,8 @@ error[E0080]: evaluation panicked: an audited table needs a `tenant_id` column (
 note: inside `AuditedTable::validate`
   --> $RUST/core/src/panic.rs
    |
-   = note: the failure occurred here
+   |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the failure occurred here
    |
   ::: src/register.rs
    |
