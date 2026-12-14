@@ -33,7 +33,7 @@ impl Policy {
     }
 }
 
-/// One audited table, as declared in the service's code. Build it with [`audited_table!`], which
+/// One audited table, as declared in the service's code. Build it with [`audited_table!`](crate::audited_table!), which
 /// refuses at compile time a table without a class or without a `tenant_id` column (rule K5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AuditedTable {
