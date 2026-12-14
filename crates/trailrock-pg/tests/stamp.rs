@@ -204,6 +204,44 @@ mod stamp {
     }
 
     #[tokio::test]
+    async fn update_of_outbox_and_stamp_is_refused() {
+        let Some((db, admin)) = with_widget().await else {
+            return;
+        };
+        let app = connect(&db, APP_ROLE, APP_ROLE).await;
+        let operation = Uuid::now_v7();
+
+        begin(&app, operation, SERVICE_CTX).await;
+        app.batch_execute(
+            "INSERT INTO trailrock.event_outbox
+                 (tenant_id, action_type, target_type, target_id, target_descriptor, actor_name,
+                  actor_organization, actor_role_at_action, severity, payload_text)
+             VALUES (uuidv7(), 'widget.viewed', 'widget', '1', 'widget 1', 'n', 'o', 'r', 'info', '{}')",
+        )
+        .await
+        .unwrap();
+        app.batch_execute("COMMIT").await.unwrap();
+
+        // The table owner, not the app role: the app has no UPDATE grant, so its error would
+        // pass even with the trigger gone.
+        for sql in [
+            "UPDATE trailrock.event_outbox SET actor_name = 'changed'",
+            "UPDATE trailrock.tx_context SET service = 'changed'",
+        ] {
+            let error = admin.batch_execute(sql).await.unwrap_err();
+            assert!(message(&error).contains("append-only"), "{sql}: {error:?}");
+        }
+        assert_eq!(
+            column(&admin, "SELECT actor_name FROM trailrock.event_outbox").await,
+            ["n"]
+        );
+        assert_eq!(
+            column(&admin, "SELECT service FROM trailrock.tx_context").await,
+            ["demo"]
+        );
+    }
+
+    #[tokio::test]
     async fn a_transaction_that_only_audits_is_stamped() {
         let Some((db, admin)) = with_widget().await else {
             return;

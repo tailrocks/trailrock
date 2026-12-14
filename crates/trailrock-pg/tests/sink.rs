@@ -10,7 +10,7 @@ use etl::{
     data::{ArrayCell, Cell, OldTableRow, PartialTableRow, TableRow, Timestamp, UpdatedTableRow},
     destination::{Destination, DestinationWriteStatus, WriteEventsDurability},
     error::{ErrorKind, EtlResult},
-    event::{BeginEvent, CommitEvent, DeleteEvent, Event, InsertEvent, UpdateEvent},
+    event::{BeginEvent, CommitEvent, DeleteEvent, Event, InsertEvent, TruncateEvent, UpdateEvent},
     schema::{ColumnSchema, PgLsn, ReplicatedTableSchema, TableId, TableName, TableSchema, Type},
     store::{MemoryStore as EtlMemoryStore, StateStore, WorkerType},
     test_utils::destination::{write_events, write_table_rows},
@@ -849,6 +849,115 @@ async fn delete_without_a_full_before_image_fails_the_pipeline() {
             .await
             .is_err()
     );
+}
+
+fn nulls(table: &ReplicatedTableSchema) -> Vec<Cell> {
+    vec![Cell::Null; table.column_schemas().len()]
+}
+
+fn delete_full(table: &ReplicatedTableSchema, at: u64, ordinal: u64, cells: Vec<Cell>) -> Event {
+    Event::Delete(DeleteEvent {
+        commit_lsn: lsn(at),
+        tx_ordinal: ordinal,
+        replicated_table_schema: table.clone(),
+        old_table_row: Some(OldTableRow::Full(TableRow::new(cells))),
+    })
+}
+
+/// Delete and truncate of `trailrock.*` leave no record (retention, K9). The same events on an
+/// audited table do.
+#[tokio::test]
+async fn trailrock_delete_and_truncate_leave_no_record() {
+    let h = Harness::new();
+    let stamp = Stamp::attributed();
+    let other = schema(4, "trailrock", "schema_version", &["version"]);
+    h.deliver(transaction(
+        &h.t,
+        100,
+        &stamp,
+        vec![
+            delete_full(&h.t.stamps, 100, 2, nulls(&h.t.stamps)),
+            delete_full(&h.t.outbox, 100, 3, nulls(&h.t.outbox)),
+            delete_full(&other, 100, 4, nulls(&other)),
+            delete_full(&h.t.widget, 100, 5, widget_cells(1, "first", "secret", 1)),
+            Event::Truncate(TruncateEvent {
+                commit_lsn: lsn(100),
+                tx_ordinal: 6,
+                options: 0,
+                truncated_tables: vec![
+                    h.t.stamps.clone(),
+                    h.t.outbox.clone(),
+                    other,
+                    h.t.widget.clone(),
+                ],
+            }),
+        ],
+    ))
+    .await
+    .unwrap();
+
+    assert!(h.store.events().is_empty());
+    let rows = h.store.row_changes();
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter()
+            .all(|row| row.schema_name == "public" && row.table_name == "widget")
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.row_operation == RowOperation::Delete)
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.row_operation == RowOperation::Truncate)
+    );
+}
+
+/// A column absent from the policy is omitted from the stored image and counted (K5). A column
+/// the policy names, including an omit, is not.
+#[tokio::test]
+async fn a_column_with_no_policy_is_omitted_and_counted() {
+    let h = Harness::new();
+    let stamp = Stamp::attributed();
+    assert!(has_sample(&h.sink, "trailrock_unclassified_column_total 0"));
+
+    h.deliver(transaction(
+        &h.t,
+        100,
+        &stamp,
+        vec![widget_insert(&h.t, 100, 2, 1)],
+    ))
+    .await
+    .unwrap();
+    assert!(has_sample(&h.sink, "trailrock_unclassified_column_total 0"));
+
+    let wider = schema(
+        2,
+        "public",
+        "widget",
+        &["tenant_id", "id", "name", "note", "row_version", "surprise"],
+    );
+    let mut cells = widget_cells(2, "first", "secret", 1);
+    cells.push(text("sur-secret"));
+    h.deliver(transaction(
+        &h.t,
+        200,
+        &Stamp::attributed(),
+        vec![insert(&wider, 200, 2, cells)],
+    ))
+    .await
+    .unwrap();
+
+    assert!(has_sample(&h.sink, "trailrock_unclassified_column_total 1"));
+    let stored: String = h
+        .store
+        .row_changes()
+        .iter()
+        .filter_map(|row| row.after_text.clone())
+        .collect();
+    assert!(!stored.contains("sur-secret"));
+    assert!(!stored.contains("surprise"));
+    assert!(!stored.contains("secret"));
 }
 
 #[tokio::test]
