@@ -3,7 +3,6 @@ runner = "ubuntu-26.04-scale-set"
 hosted = false
 required_check = "Required"
 default_branch = "main"
-docs = "post_merge"
 shape = "lint-test"
 external_workflows = [".github/workflows/etl-pin-recheck.yml"]
 workspace_features = ["axum", "tokio", "juniper", "egress", "tonic", "deadpool", "sink"]
