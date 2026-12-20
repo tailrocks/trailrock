@@ -380,6 +380,16 @@
               "requires_features": false
             },
             {
+              "name": "pipeline",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/trailrock-pg/tests/pipeline.rs",
+              "requires_features": false
+            },
+            {
               "name": "register",
               "kinds": [
                 "test"
@@ -424,5 +434,5 @@
     "crates/trailrock-layers/Cargo.toml": "da4046a97203fc14317f75aa9a62e1a5bc31aaaaf8e2c184a3c57a94526ad61c",
     "crates/trailrock-pg/Cargo.toml": "726228ef0b8f53f4f91605a06154d18c244eeca2430d86cbc3e6f4e21ff9a24c"
   },
-  "layout": "5cd4d0683b17cbb3783da02c51ab2454f951535333c2f8e5922df5941dbc4253"
+  "layout": "b937290c58663309caeff5b679a3c6fbc3e8db25e0fe2a836ae8d8f36d189ec7"
 }
