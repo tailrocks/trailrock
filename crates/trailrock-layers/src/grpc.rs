@@ -68,7 +68,11 @@ impl Config {
         }
 
         let (id, parent, hint) = match carried {
-            Some(OperationBaggage { .. }) => (OperationId::new(), None, None),
+            Some(OperationBaggage {
+                operation_id: Some(id),
+                parent_operation_id,
+                actor_hint: hint,
+            }) => (id, parent_operation_id, hint),
             _ => (OperationId::new(), None, None),
         };
         if let (Some(hint), Some(actor)) = (&hint, &actor)
