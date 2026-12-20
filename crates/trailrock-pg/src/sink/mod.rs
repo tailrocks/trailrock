@@ -226,6 +226,6 @@ impl<S: StateStore + Send + Sync + 'static> ApplyPosition for EtlCheckpoint<S> {
             .get_replication_checkpoint(WorkerType::Apply)
             .await
             .map_err(|error| StoreError::Backend(error.to_string()))?;
-        Ok(checkpoint.map(|lsn| Lsn(u64::from(lsn).saturating_sub(1))))
+        Ok(checkpoint.and(None))
     }
 }
