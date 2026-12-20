@@ -134,6 +134,8 @@ async fn tx_ordinal_is_the_same_on_the_apply_worker_and_a_sync_worker() {
     let mut second = pipeline();
     second.start().await.unwrap();
     beta_copy.wait_reached().await;
+    beta_copy.release_ok();
+    beta_synced.notified().await;
 
     let from_apply = destination
         .wait_for_events(vec![EventCondition::TableCount(
@@ -162,9 +164,7 @@ async fn tx_ordinal_is_the_same_on_the_apply_worker_and_a_sync_worker() {
     let from_sync = destination
         .wait_for_events(vec![EventCondition::TableCount(EventType::Insert, beta, 1)])
         .await;
-    beta_copy.release_ok();
     from_sync.notified().await;
-    beta_synced.notified().await;
     second.shutdown_and_wait().await.unwrap();
 
     let events = destination.get_events().await;
