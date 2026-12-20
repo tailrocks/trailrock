@@ -133,13 +133,6 @@ BEGIN
     END IF;
     RETURN NULL;
 END $$;
--- A constraint trigger cannot be replaced, so it is created only when it is missing.
-DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'require_operation' AND tgrelid = 'trailrock.tx_context'::regclass) THEN
-        CREATE CONSTRAINT TRIGGER require_operation AFTER INSERT ON trailrock.tx_context
-            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION trailrock.require_operation();
-    END IF;
-END $$;
 
 -- TRUNCATE carries no before image, so an audited table refuses it unless the session is a member of trailrock_bypass.
 CREATE OR REPLACE FUNCTION trailrock.reject_truncate() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -165,7 +158,6 @@ COMMENT ON FUNCTION trailrock.stamp() IS 'Statement trigger of an audited table.
 COMMENT ON FUNCTION trailrock.require_operation() IS 'Deferred trigger function of tx_context. Fails the commit of a transaction that has no operation id, or whose operation id changed after the stamp, unless the session user is a member of trailrock_bypass (K2, K12).';
 COMMENT ON FUNCTION trailrock.reject_truncate() IS 'Trigger function that an audited table attaches BEFORE TRUNCATE: refuses TRUNCATE unless the session user is a member of trailrock_bypass, because TRUNCATE carries no before image.';
 COMMENT ON FUNCTION trailrock.reject_update() IS 'Trigger function that refuses every UPDATE of the append-only tables event_outbox and tx_context (K9).';
-COMMENT ON TRIGGER require_operation ON trailrock.tx_context IS 'Fails the commit of a stamped transaction that has no operation id (K2, K12).';
 COMMENT ON TRIGGER reject_update ON trailrock.tx_context IS 'Refuses every UPDATE: stamps are append-only (K9).';
 COMMENT ON TRIGGER reject_update ON trailrock.event_outbox IS 'Refuses every UPDATE: outbox events are append-only (K9).';
 COMMENT ON TRIGGER trailrock_stamp ON trailrock.event_outbox IS 'Stamps a transaction that only audits, so its events carry an operation (K1).';
