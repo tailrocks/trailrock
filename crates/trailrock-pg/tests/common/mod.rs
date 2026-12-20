@@ -34,7 +34,21 @@ impl Db {
 
 /// `None` when there is no Docker and CI does not insist on it.
 pub async fn start() -> Option<Db> {
-    let started = Postgres::default().with_tag(IMAGE_TAG).start().await;
+    start_with(&[]).await
+}
+
+/// A server that a replication pipeline can read.
+pub async fn start_logical() -> Option<Db> {
+    start_with(&["postgres", "-c", "wal_level=logical"]).await
+}
+
+async fn start_with(command: &[&str]) -> Option<Db> {
+    let image = Postgres::default().with_tag(IMAGE_TAG);
+    let started = if command.is_empty() {
+        image.start().await
+    } else {
+        image.with_cmd(command.iter().copied()).start().await
+    };
     let container = match started {
         Ok(container) => container,
         Err(error) if std::env::var("TRAILROCK_REQUIRE_DOCKER").as_deref() != Ok("1") => {
