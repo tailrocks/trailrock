@@ -19,7 +19,7 @@ use opentelemetry::{
 use tower::{Layer, Service};
 use trailrock_core::{
     Actor, Flag, Listener, MAX_BAGGAGE_LEN, OperationBaggage, OperationId, PeerInfo,
-    TRACE_CARRIER_HEADERS, TrustPolicy, has_ca_baggage, parse_baggage, strip_ca_baggage,
+    TRACE_CARRIER_HEADERS, TrustPolicy, parse_baggage, strip_ca_baggage,
 };
 
 use crate::operation::{OperationContext, actor_hint, current_operation, with_operation};
@@ -54,12 +54,6 @@ impl Config {
             flags.push(Flag::UntrustedContext);
         } else if trusted {
             carried = baggage_header(headers).and_then(|header| parse_baggage(&header).ok());
-        } else if headers
-            .get_all(BAGGAGE_HEADER)
-            .iter()
-            .any(|line| has_ca_baggage(&String::from_utf8_lossy(line.as_bytes())))
-        {
-            flags.push(Flag::UntrustedContext);
         }
         if !trusted {
             for name in TRACE_CARRIER_HEADERS {
