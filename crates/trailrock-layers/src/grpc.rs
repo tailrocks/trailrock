@@ -22,7 +22,7 @@ use trailrock_core::{
     TRACE_CARRIER_HEADERS, TrustPolicy, has_ca_baggage, parse_baggage, strip_ca_baggage,
 };
 
-use crate::operation::{OperationContext, actor_hint, current_operation, with_operation};
+use crate::operation::{OperationContext, current_operation, with_operation};
 
 /// The header that carries the service identity of the calling service (P3).
 pub const SERVICE_KEY_HEADER: &str = "x-ca-service-key";
@@ -67,7 +67,7 @@ impl Config {
             }
         }
 
-        let (id, parent, hint) = match carried {
+        let (id, parent, _hint) = match carried {
             Some(OperationBaggage {
                 operation_id: Some(id),
                 parent_operation_id,
@@ -75,11 +75,6 @@ impl Config {
             }) => (id, parent_operation_id, hint),
             _ => (OperationId::new(), None, None),
         };
-        if let (Some(hint), Some(actor)) = (&hint, &actor)
-            && actor_hint(actor).as_ref() != Some(hint)
-        {
-            flags.push(Flag::ActorMismatch);
-        }
         OperationContext {
             id,
             parent,
