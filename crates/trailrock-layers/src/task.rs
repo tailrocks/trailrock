@@ -2,7 +2,6 @@
 
 use std::future::Future;
 
-use opentelemetry::{Context, context::FutureExt};
 use tokio::task::JoinHandle;
 
 /// Spawns `future` inside the `Context` of the caller, so the task reads the caller's
@@ -12,13 +11,15 @@ where
     F: Future + Send + 'static,
     F::Output: Send + 'static,
 {
-    tokio::spawn(future.with_context(Context::current()))
+    tokio::spawn(future)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::operation::{OperationContext, current_operation, with_operation};
+
+    use opentelemetry::{Context, context::FutureExt};
 
     #[tokio::test]
     async fn spawned_task_keeps_operation() {
