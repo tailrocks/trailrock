@@ -11,7 +11,7 @@ use std::{
     task::{Context as TaskContext, Poll},
 };
 
-use http::{HeaderMap, Request};
+use http::{HeaderMap, HeaderValue, Request};
 use opentelemetry::{
     Context,
     context::{FutureExt, WithContext},
@@ -19,10 +19,10 @@ use opentelemetry::{
 use tower::{Layer, Service};
 use trailrock_core::{
     Actor, Flag, Listener, MAX_BAGGAGE_LEN, OperationBaggage, OperationId, PeerInfo,
-    TRACE_CARRIER_HEADERS, TrustPolicy, has_ca_baggage, parse_baggage,
+    TRACE_CARRIER_HEADERS, TrustPolicy, has_ca_baggage, parse_baggage, strip_ca_baggage,
 };
 
-use crate::operation::{OperationContext, actor_hint, with_operation};
+use crate::operation::{OperationContext, actor_hint, current_operation, with_operation};
 
 /// The header that carries the service identity of the calling service (P3).
 pub const SERVICE_KEY_HEADER: &str = "x-ca-service-key";
@@ -234,8 +234,36 @@ where
         self.inner.poll_ready(cx)
     }
 
-    fn call(&mut self, request: Request<B>) -> Self::Future {
+    fn call(&mut self, mut request: Request<B>) -> Self::Future {
+        if let Some(operation) = current_operation() {
+            inject(request.headers_mut(), &operation);
+        }
         self.inner.call(request)
+    }
+}
+
+fn inject(headers: &mut HeaderMap, operation: &OperationContext) {
+    // Oversize baggage is not forwarded: only the operation travels on.
+    let mut members: Vec<String> = if baggage_len(headers) > MAX_BAGGAGE_LEN {
+        Vec::new()
+    } else {
+        headers
+            .get_all(BAGGAGE_HEADER)
+            .iter()
+            .filter_map(|value| strip_ca_baggage(&String::from_utf8_lossy(value.as_bytes())))
+            .collect()
+    };
+    let own = operation.to_baggage();
+    members.push(own.clone());
+    // Whatever is already there goes first, so a value that cannot be set never leaves a
+    // forged `ca.*` member behind.
+    headers.remove(BAGGAGE_HEADER);
+    let value = HeaderValue::from_str(&members.join(","))
+        .ok()
+        .filter(|value| value.len() <= MAX_BAGGAGE_LEN)
+        .or_else(|| HeaderValue::from_str(&own).ok());
+    if let Some(value) = value {
+        headers.insert(BAGGAGE_HEADER, value);
     }
 }
 
@@ -243,12 +271,11 @@ where
 mod tests {
     use std::convert::Infallible;
 
-    use http::{HeaderValue, Response, header::HeaderName};
+    use http::{Response, header::HeaderName};
     use tower::{ServiceExt, service_fn};
     use trailrock_core::{SessionId, SharedKeyPolicy, UserId};
 
     use super::*;
-    use crate::operation::current_operation;
 
     const KEY: &str = "internal-key";
 
