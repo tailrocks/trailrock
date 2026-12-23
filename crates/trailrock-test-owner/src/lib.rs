@@ -2,7 +2,7 @@
 //! cleanup, never drops it. So each test process puts its own [`owner`] on its containers, and a watcher process
 //! removes exactly those, with their anonymous volumes, when the test process is gone.
 //!
-//! ```ignore
+//! ```text
 //! Postgres::default().with_label(trailrock_test_owner::LABEL, trailrock_test_owner::owner())
 //! ```
 
