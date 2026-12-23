@@ -3718,9 +3718,14 @@ dependencies = [
  "tokio",
  "tokio-postgres 0.7.19",
  "trailrock-core",
+ "trailrock-test-owner",
  "trybuild",
  "uuid",
 ]
+
+[[package]]
+name = "trailrock-test-owner"
+version = "0.1.0"
 
 [[package]]
 name = "try-lock"

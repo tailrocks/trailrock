@@ -314,6 +314,11 @@
               ]
             },
             {
+              "name": "trailrock-test-owner",
+              "kind": "dev",
+              "manifest": "crates/trailrock-test-owner/Cargo.toml"
+            },
+            {
               "name": "trybuild",
               "kind": "dev",
               "manifest": null
@@ -370,6 +375,16 @@
               "requires_features": false
             },
             {
+              "name": "every_container_has_an_owner",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/trailrock-pg/tests/every_container_has_an_owner.rs",
+              "requires_features": false
+            },
+            {
               "name": "install",
               "kinds": [
                 "test"
@@ -414,15 +429,54 @@
             "deadpool",
             "sink"
           ]
+        },
+        {
+          "name": "trailrock-test-owner",
+          "version": "0.1.0",
+          "manifest": "crates/trailrock-test-owner/Cargo.toml",
+          "dependencies": [],
+          "targets": [
+            {
+              "name": "trailrock_test_owner",
+              "kinds": [
+                "lib"
+              ],
+              "tests": true,
+              "doctest": true,
+              "source": "crates/trailrock-test-owner/src/lib.rs",
+              "requires_features": false
+            },
+            {
+              "name": "every_container_has_an_owner",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/trailrock-test-owner/tests/every_container_has_an_owner.rs",
+              "requires_features": false
+            },
+            {
+              "name": "killed_run",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/trailrock-test-owner/tests/killed_run.rs",
+              "requires_features": false
+            }
+          ]
         }
       ]
     }
   },
   "manifests": {
-    "Cargo.toml": "aa5b842c83441bba08282cd8f93b32e74812cfb4c1d62c473747597d884af806",
+    "Cargo.toml": "0f681294548ad87394fa9fcbda895a4b5a0d0b26e6e8127b5c87d79aae7aad8e",
     "crates/trailrock-core/Cargo.toml": "56d3fbac8051b8c25fd10d3b20575ea18e315d65b5a1b6f2d1b98541c1ae56ce",
     "crates/trailrock-layers/Cargo.toml": "da4046a97203fc14317f75aa9a62e1a5bc31aaaaf8e2c184a3c57a94526ad61c",
-    "crates/trailrock-pg/Cargo.toml": "726228ef0b8f53f4f91605a06154d18c244eeca2430d86cbc3e6f4e21ff9a24c"
+    "crates/trailrock-pg/Cargo.toml": "8156209f95f39086e1cf75e84d55a9b26ed1058414f7e8ea8292633439854fb1",
+    "crates/trailrock-test-owner/Cargo.toml": "e83e7058eb0f8f1d84ce67e8c9294eed65d28f2c307a4788b6a7e49299c1732f"
   },
-  "layout": "5cd4d0683b17cbb3783da02c51ab2454f951535333c2f8e5922df5941dbc4253"
+  "layout": "3a9b50e78a7754c53dbf8f27bc4d7d792cd754ade851ab4e5cf1fb0d8062e706"
 }

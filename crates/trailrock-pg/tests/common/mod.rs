@@ -34,7 +34,11 @@ impl Db {
 
 /// `None` when there is no Docker and CI does not insist on it.
 pub async fn start() -> Option<Db> {
-    let started = Postgres::default().with_tag(IMAGE_TAG).start().await;
+    let started = Postgres::default()
+        .with_tag(IMAGE_TAG)
+        .with_label(trailrock_test_owner::LABEL, trailrock_test_owner::owner())
+        .start()
+        .await;
     let container = match started {
         Ok(container) => container,
         Err(error) if std::env::var("TRAILROCK_REQUIRE_DOCKER").as_deref() != Ok("1") => {

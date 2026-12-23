@@ -1,0 +1,11 @@
+[package]
+name = "trailrock-test-owner"
+description = "Removes the containers of a test process when it ends, however it ends"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
