@@ -39,5 +39,6 @@ etl = { workspace = true, features = ["test-utils"] }
 serde_json.workspace = true
 serde.workspace = true
 testcontainers-modules.workspace = true
+trailrock-test-owner.workspace = true
 trybuild.workspace = true
 uuid.workspace = true
